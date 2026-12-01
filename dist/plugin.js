@@ -130,9 +130,9 @@ var capacitorDatePicker = (function (exports, core) {
         }
     }
     function normalizeOptions(options) {
-        var _a, _b, _c;
+        var _a, _b;
         const platform = options;
-        const merged = Object.assign(Object.assign({}, options), { format: (_a = platform.format) !== null && _a !== void 0 ? _a : DEFAULT_FORMAT, mode: (_b = platform.mode) !== null && _b !== void 0 ? _b : 'dateAndTime', minuteStep: sanitizeStep((_c = platform.minuteStep) !== null && _c !== void 0 ? _c : platform.steps) });
+        const merged = Object.assign(Object.assign({}, options), { format: (_a = platform.format) !== null && _a !== void 0 ? _a : DEFAULT_FORMAT, mode: (_b = platform.mode) !== null && _b !== void 0 ? _b : 'dateAndTime', minuteStep: sanitizeStep(platform.minuteStep) });
         return merged;
     }
     function createInput(options) {
@@ -223,8 +223,7 @@ var capacitorDatePicker = (function (exports, core) {
         return inputValue({ date: value, mode, format });
     }
     function stepValue(options) {
-        var _a;
-        const minuteStep = sanitizeStep((_a = options.minuteStep) !== null && _a !== void 0 ? _a : options.steps);
+        const minuteStep = sanitizeStep(options.minuteStep);
         if (minuteStep > 1) {
             return String(minuteStep * 60);
         }

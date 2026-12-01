@@ -122,7 +122,7 @@ final class DatePickerOptions: NSCopying {
         options.doneText = stringValue("doneText", call: call, platform: ios) ?? options.doneText
         options.is24h = boolValue("is24h", call: call, platform: ios) ?? options.is24h
         options.minuteStep = DatePickerOptions.sanitizeMinuteStep(
-            intValue("minuteStep", call: call, platform: ios) ?? intValue("steps", call: call, platform: ios) ?? options.minuteStep
+            intValue("minuteStep", call: call, platform: ios) ?? options.minuteStep
         )
         options.titleFontColor = stringValue("titleFontColor", call: call, platform: ios) ?? options.titleFontColor
         options.titleBgColor = stringValue("titleBgColor", call: call, platform: ios) ?? options.titleBgColor

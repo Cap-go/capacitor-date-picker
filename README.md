@@ -36,13 +36,13 @@ We build, improve and fix our plugins with heavy use of AI, so issues usually ge
 - **Control**: `present()` opens the picker and `hide()` closes it.
 - **Platforms**: iOS, Android and Web. Native pickers on iOS and Android, browser fallback on web.
 
-Native date, time, date-time, year-month, and range picker for Capacitor 8 on iOS, Android, and web.
+Native date, time, date-time, year-month, and range picker for Capacitor 9 on iOS, Android, and web.
 
 This is Capgo's maintained alternative to `@capacitor-community/date-picker`. The main difference is maintenance speed: we listen to community reports, fix issues fast, and ship updates instead of leaving long-standing GitHub issues open.
 
 ## What We Fixed
 
-- Capacitor 8 support.
+- Capacitor 9 support.
 - Web implementation with the same `present()` API.
 - Programmatic `hide()`.
 - Dialog title support.
@@ -72,6 +72,30 @@ This is Capgo's maintained alternative to `@capacitor-community/date-picker`. Th
 | iOS | Android |
 | --- | --- |
 | <img src="https://raw.githubusercontent.com/Cap-go/capacitor-date-picker/main/screenshots/ios-date-picker.png" alt="iOS native date picker" width="320" /> | <img src="https://raw.githubusercontent.com/Cap-go/capacitor-date-picker/main/screenshots/android-date-picker.png" alt="Android native date picker" width="320" /> |
+
+## Compatibility
+
+| Plugin version | Capacitor compatibility | Maintained |
+| -------------- | ----------------------- | ---------- |
+| v9.\*.\*       | v9.\*.\*                | ✅          |
+| v8.\*.\*       | v8.\*.\*                | On demand   |
+
+> **Note:** The major version of this plugin follows the major version of Capacitor. Use the version that matches your Capacitor installation (for example, plugin v9 for Capacitor 9).
+
+## Migrating from v8 to v9
+
+v9 of `@capgo/capacitor-date-picker` targets Capacitor 9. Update Capacitor and this plugin together, then sync the native projects:
+
+```bash
+npm install @capacitor/core@^9.0.0 @capacitor/cli@^9.0.0 @capacitor/ios@^9.0.0 @capacitor/android@^9.0.0 @capgo/capacitor-date-picker@^9.0.0
+npx cap sync
+```
+
+Capacitor 9 needs Node.js 24+, iOS 16+ (Xcode 27) and Android minSdk 26 / compileSdk 37. Follow the official [Capacitor 9 update guide](https://capacitorjs.com/docs/updating/9-0) for the app side changes.
+
+APIs that were deprecated in v8 are removed in v9:
+
+- `steps` option: use `minuteStep`.
 
 ## Install
 

@@ -62,7 +62,7 @@ class DatePickerOptions {
         options.cancelText = getString(call, "cancelText", options.cancelText);
         options.doneText = getString(call, "doneText", options.doneText);
         options.is24h = getBoolean(call, "is24h", options.is24h);
-        options.minuteStep = sanitizeStep(getInt(call, "minuteStep", getInt(call, "steps", options.minuteStep)));
+        options.minuteStep = sanitizeStep(getInt(call, "minuteStep", options.minuteStep));
         options.range = forceRange || options.mode.equals("range");
 
         String dateValue = call.getString("date", null);

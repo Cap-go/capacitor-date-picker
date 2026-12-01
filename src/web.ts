@@ -182,7 +182,7 @@ function normalizeOptions<T extends DatePickerOptions>(
     ...options,
     format: platform.format ?? DEFAULT_FORMAT,
     mode: platform.mode ?? 'dateAndTime',
-    minuteStep: sanitizeStep(platform.minuteStep ?? platform.steps),
+    minuteStep: sanitizeStep(platform.minuteStep),
   };
 
   return merged as T & Required<Pick<DatePickerOptions, 'format' | 'mode'>>;
@@ -282,7 +282,7 @@ function minMaxValue(value: string | undefined, mode: DatePickerMode, format: st
 }
 
 function stepValue(options: DatePickerOptions): string {
-  const minuteStep = sanitizeStep(options.minuteStep ?? options.steps);
+  const minuteStep = sanitizeStep(options.minuteStep);
   if (minuteStep > 1) {
     return String(minuteStep * 60);
   }
