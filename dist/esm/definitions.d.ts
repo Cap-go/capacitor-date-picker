@@ -55,12 +55,6 @@ export interface DatePickerBaseOptions {
      * @default 1
      */
     minuteStep?: number;
-    /**
-     * Backward-compatible alias for minuteStep.
-     *
-     * @deprecated Use minuteStep.
-     */
-    steps?: number;
 }
 export interface DatePickerIosOptions extends DatePickerBaseOptions {
     /**
