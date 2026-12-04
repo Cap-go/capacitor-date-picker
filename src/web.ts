@@ -17,6 +17,7 @@ type PickerInput = HTMLInputElement & { showPicker?: () => void };
 interface ActivePicker {
   overlay: HTMLDivElement;
   resolveEmpty: () => void;
+  previousFocus: HTMLElement | null;
 }
 
 interface DateParts {
@@ -28,6 +29,40 @@ interface DateParts {
   second: number;
   millisecond: number;
 }
+
+const STYLE_ID = 'capgo-date-picker-style';
+const EASE_OUT = 'cubic-bezier(0.23,1,0.32,1)';
+const ENTER_MS = 240;
+const EXIT_MS = 150;
+
+const STYLES = `
+.capgo-dp-overlay{position:fixed;inset:0;z-index:2147483647;box-sizing:border-box;display:flex;align-items:center;justify-content:center;padding:max(16px,env(safe-area-inset-top)) max(16px,env(safe-area-inset-right)) max(16px,env(safe-area-inset-bottom)) max(16px,env(safe-area-inset-left));background:rgba(0,0,0,.38);font:16px system-ui,-apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif;overscroll-behavior:contain;touch-action:none;-webkit-tap-highlight-color:transparent;opacity:0;transition:opacity ${ENTER_MS}ms ${EASE_OUT};color-scheme:light;--dp-bg:#fff;--dp-fg:#111;--dp-muted:#424852;--dp-border:#b8bec8;--dp-btn:#f1f3f5;--dp-btn-hover:#e6e9ed;--dp-btn-active:#dde1e6;--dp-accent:#2563eb;--dp-accent-hover:#1d55d0;--dp-accent-active:#1a4bb8;--dp-accent-fg:#fff;--dp-shadow:0 18px 48px rgba(0,0,0,.24)}
+.capgo-dp-overlay[data-theme=dark]{color-scheme:dark;--dp-bg:#1c1c1e;--dp-fg:#f2f2f7;--dp-muted:#aeaeb2;--dp-border:#48484a;--dp-btn:#2c2c2e;--dp-btn-hover:#3a3a3c;--dp-btn-active:#444446;--dp-shadow:0 18px 48px rgba(0,0,0,.6)}
+@media (prefers-color-scheme:dark){.capgo-dp-overlay[data-theme=auto]{color-scheme:dark;--dp-bg:#1c1c1e;--dp-fg:#f2f2f7;--dp-muted:#aeaeb2;--dp-border:#48484a;--dp-btn:#2c2c2e;--dp-btn-hover:#3a3a3c;--dp-btn-active:#444446;--dp-shadow:0 18px 48px rgba(0,0,0,.6)}}
+.capgo-dp-overlay[data-state=open]{opacity:1}
+.capgo-dp-overlay[data-state=closing]{opacity:0;pointer-events:none;transition-duration:${EXIT_MS}ms}
+.capgo-dp-dialog{box-sizing:border-box;width:min(360px,100%);max-height:100%;overflow:auto;overscroll-behavior:contain;touch-action:pan-y;border-radius:8px;background:var(--dp-bg);color:var(--dp-fg);box-shadow:var(--dp-shadow);padding:16px;outline:none;transform:translateY(8px) scale(.96);transition:transform ${ENTER_MS}ms ${EASE_OUT}}
+.capgo-dp-overlay[data-state=open] .capgo-dp-dialog{transform:none}
+.capgo-dp-overlay[data-state=closing] .capgo-dp-dialog{transform:scale(.97);transition-duration:${EXIT_MS}ms}
+.capgo-dp-title{font-weight:600;margin:0 0 12px;font-size:inherit}
+.capgo-dp-body{display:grid;gap:12px}
+.capgo-dp-label{display:block;font-size:13px;margin-bottom:4px;color:var(--dp-muted)}
+.capgo-dp-input{box-sizing:border-box;width:100%;min-height:44px;font:inherit;padding:10px 12px;border:1px solid var(--dp-border);border-radius:6px;background:var(--dp-bg);color:var(--dp-fg);touch-action:manipulation}
+.capgo-dp-input:focus-visible{outline:2px solid var(--dp-accent);outline-offset:1px}
+.capgo-dp-actions{display:flex;justify-content:flex-end;gap:8px;margin-top:16px}
+.capgo-dp-button{font:inherit;min-height:44px;min-width:64px;padding:0 16px;border:0;border-radius:6px;background:var(--dp-btn);color:var(--dp-fg);cursor:pointer;touch-action:manipulation;user-select:none;-webkit-user-select:none;-webkit-touch-callout:none;-webkit-tap-highlight-color:transparent;transition:transform 120ms ${EASE_OUT},background-color 120ms ${EASE_OUT}}
+.capgo-dp-button[data-variant=primary]{background:var(--dp-accent);color:var(--dp-accent-fg);font-weight:600}
+@media (hover:hover){.capgo-dp-button:hover{background:var(--dp-btn-hover)}.capgo-dp-button[data-variant=primary]:hover{background:var(--dp-accent-hover)}}
+.capgo-dp-button:active{transform:scale(.97);background:var(--dp-btn-active)}
+.capgo-dp-button[data-variant=primary]:active{background:var(--dp-accent-active)}
+.capgo-dp-button:focus-visible{outline:2px solid var(--dp-accent);outline-offset:2px}
+@media (prefers-reduced-motion:reduce){.capgo-dp-overlay{transition-duration:120ms}.capgo-dp-overlay .capgo-dp-dialog,.capgo-dp-overlay[data-state] .capgo-dp-dialog{transform:none;transition:none}.capgo-dp-button,.capgo-dp-button:active{transform:none}}
+`;
+
+const FOCUSABLE =
+  'button:not([disabled]),input:not([disabled]),select:not([disabled]),textarea:not([disabled]),[tabindex]:not([tabindex="-1"])';
+
+let titleCounter = 0;
 
 export class DatePickerWeb extends WebPlugin implements DatePickerPlugin {
   private activePicker?: ActivePicker;
@@ -42,7 +77,8 @@ export class DatePickerWeb extends WebPlugin implements DatePickerPlugin {
 
     return new Promise<DatePickerResult>((resolve) => {
       const input = createInput(normalized);
-      const overlay = this.createOverlay(normalized.title);
+      input.setAttribute('aria-label', normalized.title ?? defaultInputLabel(normalized.mode));
+      const overlay = this.createOverlay(normalized.title, normalized.theme);
       const actions = createActions(normalized);
 
       overlay.querySelector('[data-capgo-picker-body]')?.append(input);
@@ -70,7 +106,7 @@ export class DatePickerWeb extends WebPlugin implements DatePickerPlugin {
     return new Promise<DatePickerRangeResult>((resolve) => {
       const start = createInput({ ...normalized, date: options.start ?? options.date, title: options.startTitle });
       const end = createInput({ ...normalized, date: options.end, title: options.endTitle });
-      const overlay = this.createOverlay(normalized.title);
+      const overlay = this.createOverlay(normalized.title, normalized.theme);
       const actions = createActions(normalized);
       const body = overlay.querySelector('[data-capgo-picker-body]');
 
@@ -101,7 +137,8 @@ export class DatePickerWeb extends WebPlugin implements DatePickerPlugin {
   }
 
   async hide(): Promise<void> {
-    this.closeActive();
+    // Resolve the pending call with an empty result, matching iOS and Android.
+    this.dismissActive();
   }
 
   async getPluginVersion(): Promise<PluginVersionResult> {
@@ -110,52 +147,63 @@ export class DatePickerWeb extends WebPlugin implements DatePickerPlugin {
     };
   }
 
-  private createOverlay(title?: string): HTMLDivElement {
+  private createOverlay(title?: string, theme?: string): HTMLDivElement {
+    ensureStyles();
+
     const overlay = document.createElement('div');
-    overlay.setAttribute('role', 'dialog');
-    overlay.setAttribute('aria-modal', 'true');
-    overlay.style.cssText = [
-      'position:fixed',
-      'inset:0',
-      'z-index:2147483647',
-      'display:flex',
-      'align-items:center',
-      'justify-content:center',
-      'background:rgba(0,0,0,.38)',
-      'font:16px system-ui,-apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif',
-    ].join(';');
+    overlay.className = 'capgo-dp-overlay';
+    overlay.dataset.theme = theme === 'dark' || theme === 'auto' ? theme : 'light';
 
     const dialog = document.createElement('div');
-    dialog.style.cssText = [
-      'box-sizing:border-box',
-      'width:min(360px,calc(100vw - 32px))',
-      'border-radius:8px',
-      'background:#fff',
-      'color:#111',
-      'box-shadow:0 18px 48px rgba(0,0,0,.24)',
-      'padding:16px',
-    ].join(';');
+    dialog.className = 'capgo-dp-dialog';
+    dialog.setAttribute('role', 'dialog');
+    dialog.setAttribute('aria-modal', 'true');
+    dialog.tabIndex = -1;
 
     if (title !== undefined && title.length > 0) {
-      const heading = document.createElement('div');
+      const heading = document.createElement('h2');
+      heading.id = `capgo-dp-title-${++titleCounter}`;
+      heading.className = 'capgo-dp-title';
       heading.textContent = title;
-      heading.style.cssText = 'font-weight:600;margin:0 0 12px';
+      dialog.setAttribute('aria-labelledby', heading.id);
       dialog.append(heading);
+    } else {
+      dialog.setAttribute('aria-label', 'Date picker');
     }
 
     const body = document.createElement('div');
     body.dataset.capgoPickerBody = 'true';
-    body.style.cssText = 'display:grid;gap:12px';
+    body.className = 'capgo-dp-body';
 
     const actions = document.createElement('div');
     actions.dataset.capgoPickerActions = 'true';
-    actions.style.cssText = 'display:flex;justify-content:flex-end;gap:8px;margin-top:16px';
+    actions.className = 'capgo-dp-actions';
 
     dialog.append(body, actions);
     overlay.append(dialog);
+
+    // Only treat a press that both starts and ends on the backdrop as a dismiss,
+    // so dragging out of the dialog (for example while selecting text) does not close it.
+    let pressStartedOnBackdrop = false;
+    overlay.addEventListener('pointerdown', (event) => {
+      pressStartedOnBackdrop = event.target === overlay;
+    });
     overlay.addEventListener('click', (event) => {
-      if (event.target === overlay) {
-        this.activePicker?.resolveEmpty();
+      if (event.target === overlay && pressStartedOnBackdrop) {
+        this.dismissActive();
+      }
+      pressStartedOnBackdrop = false;
+    });
+
+    overlay.addEventListener('keydown', (event) => {
+      if (event.key === 'Escape') {
+        event.preventDefault();
+        event.stopPropagation();
+        this.dismissActive();
+        return;
+      }
+      if (event.key === 'Tab') {
+        trapFocus(dialog, event);
       }
     });
 
@@ -163,15 +211,90 @@ export class DatePickerWeb extends WebPlugin implements DatePickerPlugin {
   }
 
   private openOverlay(overlay: HTMLDivElement, resolveEmpty: () => void): void {
-    this.closeActive();
-    this.activePicker = { overlay, resolveEmpty };
+    // A new picker replaces the visible one; settle the previous call like native does.
+    this.dismissActive();
+    const previousFocus = document.activeElement instanceof HTMLElement ? document.activeElement : null;
+    this.activePicker = { overlay, resolveEmpty, previousFocus };
     document.body.append(overlay);
+    // Commit the initial (hidden) styles so the enter transition runs, then open.
+    void overlay.offsetWidth;
+    overlay.dataset.state = 'open';
+  }
+
+  private dismissActive(): void {
+    this.activePicker?.resolveEmpty();
   }
 
   private closeActive(): void {
-    this.activePicker?.overlay.remove();
+    const active = this.activePicker;
+    if (active === undefined) {
+      return;
+    }
     this.activePicker = undefined;
+
+    const { overlay, previousFocus } = active;
+    overlay.dataset.state = 'closing';
+    let removed = false;
+    const remove = (): void => {
+      if (!removed) {
+        removed = true;
+        overlay.remove();
+      }
+    };
+    overlay.addEventListener('transitionend', (event) => {
+      if (event.target === overlay && event.propertyName === 'opacity') {
+        remove();
+      }
+    });
+    // Fallback for reduced motion, hidden tabs, or interrupted transitions.
+    window.setTimeout(remove, EXIT_MS + 100);
+
+    if (previousFocus !== null && previousFocus.isConnected && this.activePicker === undefined) {
+      previousFocus.focus({ preventScroll: true });
+    }
   }
+}
+
+function ensureStyles(): void {
+  if (document.getElementById(STYLE_ID) !== null) {
+    return;
+  }
+  const style = document.createElement('style');
+  style.id = STYLE_ID;
+  style.textContent = STYLES;
+  document.head.append(style);
+}
+
+function trapFocus(container: HTMLElement, event: KeyboardEvent): void {
+  const focusable = Array.from(container.querySelectorAll<HTMLElement>(FOCUSABLE));
+  if (focusable.length === 0) {
+    event.preventDefault();
+    container.focus();
+    return;
+  }
+  const first = focusable[0];
+  const last = focusable[focusable.length - 1];
+  const active = document.activeElement;
+  if (event.shiftKey && (active === first || !container.contains(active))) {
+    event.preventDefault();
+    last.focus();
+  } else if (!event.shiftKey && (active === last || !container.contains(active))) {
+    event.preventDefault();
+    first.focus();
+  }
+}
+
+function defaultInputLabel(mode: DatePickerMode): string {
+  if (mode === 'time' || mode === 'countDownTimer') {
+    return 'Time';
+  }
+  if (mode === 'yearAndMonth') {
+    return 'Month';
+  }
+  if (mode === 'date') {
+    return 'Date';
+  }
+  return 'Date and time';
 }
 
 function normalizeOptions<T extends DatePickerOptions>(
@@ -195,22 +318,14 @@ function createInput(options: DatePickerOptions & { mode: DatePickerMode; format
   input.min = minMaxValue(options.min, options.mode, options.format);
   input.max = minMaxValue(options.max, options.mode, options.format);
   input.step = stepValue(options);
-  input.style.cssText = [
-    'box-sizing:border-box',
-    'width:100%',
-    'font:inherit',
-    'padding:10px 12px',
-    'border:1px solid #b8bec8',
-    'border-radius:6px',
-    'background:#fff',
-    'color:#111',
-  ].join(';');
+  input.className = 'capgo-dp-input';
   return input;
 }
 
 function createActions(options: DatePickerOptions): { cancel: HTMLButtonElement; done: HTMLButtonElement } {
   const cancel = createButton(options.cancelText ?? 'Cancel');
   const done = createButton(options.doneText ?? 'OK');
+  done.dataset.variant = 'primary';
   return { cancel, done };
 }
 
@@ -218,14 +333,7 @@ function createButton(label: string): HTMLButtonElement {
   const button = document.createElement('button');
   button.type = 'button';
   button.textContent = label;
-  button.style.cssText = [
-    'font:inherit',
-    'border:0',
-    'border-radius:6px',
-    'padding:8px 12px',
-    'background:#f1f3f5',
-    'color:#111',
-  ].join(';');
+  button.className = 'capgo-dp-button';
   return button;
 }
 
@@ -233,15 +341,20 @@ function wrapInput(label: string, input: HTMLInputElement): HTMLLabelElement {
   const wrapper = document.createElement('label');
   const text = document.createElement('span');
   text.textContent = label;
-  text.style.cssText = 'display:block;font-size:13px;margin-bottom:4px;color:#424852';
+  text.className = 'capgo-dp-label';
   wrapper.append(text, input);
   return wrapper;
 }
 
 function focusInput(input: PickerInput): void {
   requestAnimationFrame(() => {
-    input.focus();
-    input.showPicker?.();
+    input.focus({ preventScroll: true });
+    try {
+      input.showPicker?.();
+    } catch {
+      // showPicker throws without transient user activation (for example when
+      // present() is called programmatically); the focused input still works.
+    }
   });
 }
 

@@ -8,5 +8,6 @@ export declare class DatePickerWeb extends WebPlugin implements DatePickerPlugin
     getPluginVersion(): Promise<PluginVersionResult>;
     private createOverlay;
     private openOverlay;
+    private dismissActive;
     private closeActive;
 }
