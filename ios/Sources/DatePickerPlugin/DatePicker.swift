@@ -103,7 +103,8 @@ final class DatePickerView: UIView {
         titleLabel.textAlignment = .center
         titleLabel.font = .preferredFont(forTextStyle: .headline)
         titleLabel.adjustsFontForContentSizeCategory = true
-        titleLabel.numberOfLines = 0
+        // Wrap, but cap at 3 lines (tail-truncated) so a long title cannot push the picker offscreen.
+        titleLabel.numberOfLines = 3
         titleLabel.accessibilityTraits = .header
         titleLabel.text = titleText(for: picker.date)
         panel.addSubview(titleLabel)

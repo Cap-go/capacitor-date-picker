@@ -63,8 +63,10 @@ extension DatePickerView {
             return
         }
         isDismissing = true
-        // Ignore further taps (for example a fast double tap on Done) while leaving.
-        isUserInteractionEnabled = false
+        // Ignore further taps (for example a fast double tap on Done) while leaving. The root view
+        // stays enabled so it keeps absorbing touches instead of letting them reach the web view.
+        panel.isUserInteractionEnabled = false
+        blur.isUserInteractionEnabled = false
 
         let reduceMotion = UIAccessibility.isReduceMotionEnabled
         // Exits are quicker than entrances; beginFromCurrentState retargets a still-running present.

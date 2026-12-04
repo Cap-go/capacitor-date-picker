@@ -39,7 +39,7 @@ export class DatePickerWeb extends WebPlugin {
         return new Promise((resolve) => {
             var _a, _b, _c;
             const input = createInput(normalized);
-            input.setAttribute('aria-label', (_a = normalized.title) !== null && _a !== void 0 ? _a : defaultInputLabel(normalized.mode));
+            input.setAttribute('aria-label', (_a = nonBlank(normalized.title)) !== null && _a !== void 0 ? _a : defaultInputLabel(normalized.mode));
             const overlay = this.createOverlay(normalized.title, normalized.theme);
             const actions = createActions(normalized);
             (_b = overlay.querySelector('[data-capgo-picker-body]')) === null || _b === void 0 ? void 0 : _b.append(input);
@@ -54,7 +54,7 @@ export class DatePickerWeb extends WebPlugin {
                 close(date === null ? null : formatDate(date, normalized));
             });
             this.openOverlay(overlay, () => close(null));
-            focusInput(input);
+            this.focusInput(overlay, input);
         });
     }
     async presentRange(options = {}) {
@@ -85,7 +85,7 @@ export class DatePickerWeb extends WebPlugin {
                 });
             });
             this.openOverlay(overlay, () => close(emptyRange()));
-            focusInput(start);
+            this.focusInput(overlay, start);
         });
     }
     async hide() {
@@ -107,11 +107,12 @@ export class DatePickerWeb extends WebPlugin {
         dialog.setAttribute('role', 'dialog');
         dialog.setAttribute('aria-modal', 'true');
         dialog.tabIndex = -1;
-        if (title !== undefined && title.length > 0) {
+        const headingText = nonBlank(title);
+        if (headingText !== undefined) {
             const heading = document.createElement('h2');
             heading.id = `capgo-dp-title-${++titleCounter}`;
             heading.className = 'capgo-dp-title';
-            heading.textContent = title;
+            heading.textContent = headingText;
             dialog.setAttribute('aria-labelledby', heading.id);
             dialog.append(heading);
         }
@@ -127,16 +128,28 @@ export class DatePickerWeb extends WebPlugin {
         dialog.append(body, actions);
         overlay.append(dialog);
         // Only treat a press that both starts and ends on the backdrop as a dismiss,
-        // so dragging out of the dialog (for example while selecting text) does not close it.
+        // so dragging into or out of the dialog (for example while selecting text) does not close it.
+        // A click on a drag between dialog and backdrop targets their common ancestor (the overlay),
+        // so the release point is checked explicitly instead of trusting the click target.
         let pressStartedOnBackdrop = false;
+        let pressEndedOnBackdrop = false;
+        const resetPress = () => {
+            pressStartedOnBackdrop = false;
+            pressEndedOnBackdrop = false;
+        };
         overlay.addEventListener('pointerdown', (event) => {
             pressStartedOnBackdrop = event.target === overlay;
+            pressEndedOnBackdrop = false;
         });
+        overlay.addEventListener('pointerup', (event) => {
+            pressEndedOnBackdrop = document.elementFromPoint(event.clientX, event.clientY) === overlay;
+        });
+        overlay.addEventListener('pointercancel', resetPress);
         overlay.addEventListener('click', (event) => {
-            if (event.target === overlay && pressStartedOnBackdrop) {
+            if (event.target === overlay && pressStartedOnBackdrop && pressEndedOnBackdrop) {
                 this.dismissActive();
             }
-            pressStartedOnBackdrop = false;
+            resetPress();
         });
         overlay.addEventListener('keydown', (event) => {
             if (event.key === 'Escape') {
@@ -160,6 +173,24 @@ export class DatePickerWeb extends WebPlugin {
         // Commit the initial (hidden) styles so the enter transition runs, then open.
         void overlay.offsetWidth;
         overlay.dataset.state = 'open';
+    }
+    focusInput(overlay, input) {
+        requestAnimationFrame(() => {
+            var _a, _b;
+            // Skip if the picker was hidden or replaced before this frame; focusing a closing
+            // overlay would steal focus back from the restored opener.
+            if (((_a = this.activePicker) === null || _a === void 0 ? void 0 : _a.overlay) !== overlay) {
+                return;
+            }
+            input.focus({ preventScroll: true });
+            try {
+                (_b = input.showPicker) === null || _b === void 0 ? void 0 : _b.call(input);
+            }
+            catch (_c) {
+                // showPicker throws without transient user activation (for example when
+                // present() is called programmatically); the focused input still works.
+            }
+        });
     }
     dismissActive() {
         var _a;
@@ -270,18 +301,8 @@ function wrapInput(label, input) {
     wrapper.append(text, input);
     return wrapper;
 }
-function focusInput(input) {
-    requestAnimationFrame(() => {
-        var _a;
-        input.focus({ preventScroll: true });
-        try {
-            (_a = input.showPicker) === null || _a === void 0 ? void 0 : _a.call(input);
-        }
-        catch (_b) {
-            // showPicker throws without transient user activation (for example when
-            // present() is called programmatically); the focused input still works.
-        }
-    });
+function nonBlank(value) {
+    return value !== undefined && value.trim().length > 0 ? value : undefined;
 }
 function inputTypeForMode(mode) {
     if (mode === 'time' || mode === 'countDownTimer') {
