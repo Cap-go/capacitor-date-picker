@@ -184,7 +184,8 @@ class DatePickerWeb extends core.WebPlugin {
     openOverlay(overlay, resolveEmpty) {
         // A new picker replaces the visible one; settle the previous call like native does.
         this.dismissActive();
-        const previousFocus = document.activeElement instanceof HTMLElement ? document.activeElement : null;
+        const focused = deepActiveElement();
+        const previousFocus = focused instanceof HTMLElement ? focused : null;
         this.activePicker = { overlay, resolveEmpty, previousFocus };
         document.body.append(overlay);
         // Commit the initial (hidden) styles so the enter transition runs, then open.
@@ -221,6 +222,10 @@ class DatePickerWeb extends core.WebPlugin {
         this.activePicker = undefined;
         const { overlay, previousFocus } = active;
         overlay.dataset.state = 'closing';
+        // Take the closing overlay out of focus order and the accessibility tree right away, so Tab
+        // during the exit transition cannot land in it (pointer-events:none only blocks pointers).
+        overlay.inert = true;
+        overlay.setAttribute('aria-hidden', 'true');
         let removed = false;
         const remove = () => {
             if (!removed) {
@@ -248,6 +253,15 @@ function ensureStyles() {
     style.id = STYLE_ID;
     style.textContent = STYLES;
     document.head.append(style);
+}
+/** The focused element, following open shadow roots down to the actual control. */
+function deepActiveElement() {
+    var _a;
+    let active = document.activeElement;
+    while ((_a = active === null || active === void 0 ? void 0 : active.shadowRoot) === null || _a === void 0 ? void 0 : _a.activeElement) {
+        active = active.shadowRoot.activeElement;
+    }
+    return active;
 }
 function trapFocus(container, event) {
     const focusable = Array.from(container.querySelectorAll(FOCUSABLE));
