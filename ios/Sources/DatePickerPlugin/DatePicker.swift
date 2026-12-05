@@ -13,13 +13,18 @@ final class DatePickerView: UIView {
     var onDone: ((Date) -> Void)?
     var onCancel: (() -> Void)?
 
-    private let options: DatePickerOptions
-    private let panel = UIView()
-    private let titleLabel = UILabel()
+    let options: DatePickerOptions
+    let panel = UIView()
+    let titleLabel = UILabel()
     private let doneButton = UIButton(type: .system)
     private let cancelButton = UIButton(type: .system)
-    private let blur = UIVisualEffectView(effect: UIBlurEffect(style: .dark))
-    private lazy var bottomConstraint = panel.bottomAnchor.constraint(equalTo: safeAreaLayoutGuide.bottomAnchor)
+    // The blur starts with no effect; animating `effect` (not `alpha`) is the supported way to fade a blur in.
+    let blur = UIVisualEffectView(effect: nil)
+    let blurEffect = UIBlurEffect(style: .dark)
+    var isDismissing = false
+    // The sheet runs to the screen edge so its background fills the home-indicator area;
+    // the buttons stay above it through the panel's safe area.
+    private lazy var bottomConstraint = panel.bottomAnchor.constraint(equalTo: bottomAnchor)
     private lazy var centerConstraint = panel.centerYAnchor.constraint(equalTo: centerYAnchor)
 
     init(options: DatePickerOptions) {
@@ -33,47 +38,15 @@ final class DatePickerView: UIView {
         return nil
     }
 
-    func present(in parent: UIView) {
-        translatesAutoresizingMaskIntoConstraints = false
-        parent.addSubview(self)
-        NSLayoutConstraint.activate([
-            leadingAnchor.constraint(equalTo: parent.leadingAnchor),
-            trailingAnchor.constraint(equalTo: parent.trailingAnchor),
-            topAnchor.constraint(equalTo: parent.topAnchor),
-            bottomAnchor.constraint(equalTo: parent.bottomAnchor)
-        ])
-
-        layoutIfNeeded()
-        panel.alpha = 0
-        if options.style == "inline" {
-            panel.transform = CGAffineTransform(scaleX: 0.92, y: 0.92)
-        } else {
-            panel.transform = CGAffineTransform(translationX: 0, y: panel.bounds.height)
-        }
-
-        UIView.animate(withDuration: 0.22, delay: 0, options: [.curveEaseOut]) {
-            self.panel.alpha = 1
-            self.panel.transform = .identity
-            self.blur.alpha = 1
-        }
-    }
-
-    func dismiss(completion: (() -> Void)? = nil) {
-        UIView.animate(withDuration: 0.2, delay: 0, options: [.curveEaseIn]) {
-            self.panel.alpha = 0
-            self.blur.alpha = 0
-            self.panel.transform = self.options.style == "inline"
-                ? CGAffineTransform(scaleX: 0.92, y: 0.92)
-                : CGAffineTransform(translationX: 0, y: self.panel.bounds.height)
-        } completion: { _ in
-            self.removeFromSuperview()
-            completion?()
-        }
+    override func accessibilityPerformEscape() -> Bool {
+        cancelTapped()
+        return true
     }
 
     private func build() {
         backgroundColor = .clear
-        blur.alpha = 0
+        // Keep VoiceOver inside the picker instead of reading the web view behind it.
+        accessibilityViewIsModal = true
         blur.translatesAutoresizingMaskIntoConstraints = false
         addSubview(blur)
         NSLayoutConstraint.activate([
@@ -85,6 +58,9 @@ final class DatePickerView: UIView {
 
         let tap = UITapGestureRecognizer(target: self, action: #selector(cancelTapped))
         blur.addGestureRecognizer(tap)
+        blur.isAccessibilityElement = true
+        blur.accessibilityLabel = options.cancelText
+        blur.accessibilityTraits = .button
 
         configurePanel()
         configureTitle()
@@ -95,7 +71,11 @@ final class DatePickerView: UIView {
 
     private func configurePanel() {
         panel.translatesAutoresizingMaskIntoConstraints = false
-        panel.layer.cornerRadius = options.style == "inline" ? 12 : 0
+        panel.layer.cornerRadius = isInline ? 12 : 16
+        panel.layer.cornerCurve = .continuous
+        if !isInline {
+            panel.layer.maskedCorners = [.layerMinXMinYCorner, .layerMaxXMinYCorner]
+        }
         panel.layer.masksToBounds = true
         addSubview(panel)
 
@@ -123,6 +103,9 @@ final class DatePickerView: UIView {
         titleLabel.textAlignment = .center
         titleLabel.font = .preferredFont(forTextStyle: .headline)
         titleLabel.adjustsFontForContentSizeCategory = true
+        // Wrap, but cap at 3 lines (tail-truncated) so a long title cannot push the picker offscreen.
+        titleLabel.numberOfLines = 3
+        titleLabel.accessibilityTraits = .header
         titleLabel.text = titleText(for: picker.date)
         panel.addSubview(titleLabel)
 
@@ -161,7 +144,7 @@ final class DatePickerView: UIView {
     private func configureButtons() {
         let separator = UIView()
         separator.translatesAutoresizingMaskIntoConstraints = false
-        separator.backgroundColor = UIColor(white: 0.78, alpha: 1)
+        separator.backgroundColor = .separator
 
         let stack = UIStackView(arrangedSubviews: [cancelButton, doneButton])
         stack.translatesAutoresizingMaskIntoConstraints = false
@@ -170,6 +153,15 @@ final class DatePickerView: UIView {
 
         cancelButton.setTitle(options.cancelText, for: .normal)
         doneButton.setTitle(options.doneText, for: .normal)
+        // Done is the primary action: semibold like UIKit bar buttons; both follow Dynamic Type.
+        let bodyFont = UIFont.preferredFont(forTextStyle: .body)
+        cancelButton.titleLabel?.font = bodyFont
+        doneButton.titleLabel?.font = UIFontMetrics(forTextStyle: .body).scaledFont(for: .systemFont(ofSize: 17, weight: .semibold))
+        for button in [cancelButton, doneButton] {
+            button.titleLabel?.adjustsFontForContentSizeCategory = true
+            button.titleLabel?.adjustsFontSizeToFitWidth = true
+            button.titleLabel?.minimumScaleFactor = 0.7
+        }
         cancelButton.addTarget(self, action: #selector(cancelTapped), for: .touchUpInside)
         doneButton.addTarget(self, action: #selector(doneTapped), for: .touchUpInside)
 
@@ -180,25 +172,28 @@ final class DatePickerView: UIView {
             separator.leadingAnchor.constraint(equalTo: panel.leadingAnchor),
             separator.trailingAnchor.constraint(equalTo: panel.trailingAnchor),
             separator.topAnchor.constraint(equalTo: picker.bottomAnchor, constant: 8),
-            separator.heightAnchor.constraint(equalToConstant: 1),
+            separator.heightAnchor.constraint(equalToConstant: 1 / UIScreen.main.scale),
             stack.leadingAnchor.constraint(equalTo: panel.leadingAnchor),
             stack.trailingAnchor.constraint(equalTo: panel.trailingAnchor),
             stack.topAnchor.constraint(equalTo: separator.bottomAnchor),
-            stack.heightAnchor.constraint(equalToConstant: 44),
+            stack.heightAnchor.constraint(greaterThanOrEqualToConstant: 44),
             stack.bottomAnchor.constraint(equalTo: panel.safeAreaLayoutGuide.bottomAnchor)
         ])
     }
 
     private func configureTheme() {
         let dark = options.theme == "dark"
+        let followsSystem = options.theme == "auto"
         let titleFont = UIColor(hex: options.titleFontColor) ?? (dark ? .white : .label)
-        let titleBackground = UIColor(hex: options.titleBgColor) ?? (dark ? UIColor(white: 0.08, alpha: 1) : .systemBackground)
+        let defaultTitleBackground: UIColor = followsSystem ? .secondarySystemBackground : .systemBackground
+        let titleBackground = UIColor(hex: options.titleBgColor) ?? (dark ? UIColor(white: 0.08, alpha: 1) : defaultTitleBackground)
         let panelBackground = UIColor(hex: options.bgColor) ?? titleBackground
         let buttonBackground = UIColor(hex: options.buttonBgColor) ?? panelBackground
         let buttonFont = UIColor(hex: options.buttonFontColor) ?? (dark ? .white : .systemBlue)
 
-        overrideUserInterfaceStyle = dark ? .dark : .light
-        picker.overrideUserInterfaceStyle = dark ? .dark : .light
+        let style: UIUserInterfaceStyle = followsSystem ? .unspecified : (dark ? .dark : .light)
+        overrideUserInterfaceStyle = style
+        picker.overrideUserInterfaceStyle = style
         if let fontColor = UIColor(hex: options.fontColor) {
             applyPickerTextColorIfSupported(fontColor)
         }
@@ -284,9 +279,18 @@ final class DatePickerView: UIView {
            !options.mergedDateAndTime,
            options.style != "inline" {
             let selected = picker.date
-            picker.datePickerMode = .time
-            picker.setDate(selected, animated: false)
-            titleLabel.text = titleText(for: selected)
+            // Cross-fade to the time step and let the panel resize smoothly instead of jumping.
+            UIView.transition(
+                with: panel,
+                duration: UIAccessibility.isReduceMotionEnabled ? 0.15 : 0.2,
+                options: [.transitionCrossDissolve, .allowUserInteraction]
+            ) {
+                self.picker.datePickerMode = .time
+                self.picker.setDate(selected, animated: false)
+                self.titleLabel.text = self.titleText(for: selected)
+                self.layoutIfNeeded()
+            }
+            UIAccessibility.post(notification: .layoutChanged, argument: picker)
             return
         }
 
@@ -296,8 +300,10 @@ final class DatePickerView: UIView {
     @objc private func cancelTapped() {
         onCancel?()
     }
+}
 
-    private func applyPickerTextColorIfSupported(_ color: UIColor) {
+private extension DatePickerView {
+    func applyPickerTextColorIfSupported(_ color: UIColor) {
         if picker.responds(to: UIDatePickerPrivateThemeAPI.setTextColorSelector) {
             // appstore-2.5.2-allow: UIDatePicker private textColor KVC preserves wheel label color; static key constant
             picker.setValue(color, forKey: UIDatePickerPrivateThemeAPI.textColorKey)
@@ -311,24 +317,4 @@ private enum UIDatePickerPrivateThemeAPI {
     static let textColorKey = "textColor"
     // appstore-2.5.2-allow: compile-time Selector for private setter responds(to:) check
     static let setTextColorSelector = Selector("setTextColor:")
-}
-
-private extension UIColor {
-    convenience init?(hex: String?) {
-        guard var hex, !hex.isEmpty else {
-            return nil
-        }
-        if hex.hasPrefix("#") {
-            hex.removeFirst()
-        }
-        guard hex.count == 6, let value = Int(hex, radix: 16) else {
-            return nil
-        }
-        self.init(
-            red: CGFloat((value >> 16) & 0xff) / 255,
-            green: CGFloat((value >> 8) & 0xff) / 255,
-            blue: CGFloat(value & 0xff) / 255,
-            alpha: 1
-        )
-    }
 }

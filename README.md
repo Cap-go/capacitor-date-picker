@@ -32,7 +32,7 @@ We build, improve and fix our plugins with heavy use of AI, so issues usually ge
 
 - **Picker modes**: `date`, `time`, `dateAndTime`, `countDownTimer`, `yearAndMonth` (iOS and web) and `range`.
 - **Range picking**: `presentRange()` returns a start and end date.
-- **Customization**: `locale`, light or dark `theme`, and `minuteStep` for time pickers.
+- **Customization**: `locale`, light, dark, or system-following (`auto`) `theme`, and `minuteStep` for time pickers.
 - **Control**: `present()` opens the picker and `hide()` closes it.
 - **Platforms**: iOS, Android and Web. Native pickers on iOS and Android, browser fallback on web.
 
@@ -316,6 +316,6 @@ Returns the platform implementation version marker.
 
 #### DatePickerTheme
 
-<code>'light' | 'dark' | string</code>
+<code>'light' | 'dark' | 'auto' | string</code>
 
 </docgen-api>

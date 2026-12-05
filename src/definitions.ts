@@ -1,6 +1,6 @@
 export type DatePickerMode = 'time' | 'date' | 'dateAndTime' | 'countDownTimer' | 'yearAndMonth' | 'range';
 
-export type DatePickerTheme = 'light' | 'dark' | string;
+export type DatePickerTheme = 'light' | 'dark' | 'auto' | string;
 
 export type DatePickerIosStyle = 'wheels' | 'inline' | 'compact' | 'automatic';
 
@@ -26,7 +26,12 @@ export interface DatePickerBaseOptions {
   mode?: DatePickerMode;
 
   /**
-   * Picker theme.
+   * Picker theme. `light` and `dark` force a color scheme. `auto` follows the
+   * system light/dark setting (iOS, Android, and the web
+   * `prefers-color-scheme` media query). On Android, any other value is treated
+   * as a dialog theme resource name.
+   *
+   * @default "light"
    */
   theme?: DatePickerTheme;
 
