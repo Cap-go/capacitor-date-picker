@@ -52,4 +52,21 @@ public class DatePickerDateTimeTest {
         assertEquals(2, afterRebuild.get(Calendar.HOUR_OF_DAY));
         assertEquals(30, afterRebuild.get(Calendar.MINUTE));
     }
+
+    @Test
+    public void rangeEndOnTheStartDayIsNeverBeforeTheStart() {
+        Date start = at(2026, Calendar.MAY, 27, 18, 0);
+        Date earlierSameDayEnd = at(2026, Calendar.MAY, 27, 9, 0);
+
+        assertEquals(start, DatePicker.latest(start, earlierSameDayEnd));
+    }
+
+    @Test
+    public void rangeEndAfterTheStartIsKept() {
+        Date start = at(2026, Calendar.MAY, 27, 18, 0);
+        Date laterEnd = at(2026, Calendar.MAY, 28, 9, 0);
+
+        assertEquals(laterEnd, DatePicker.latest(start, laterEnd));
+        assertEquals(laterEnd, DatePicker.latest(null, laterEnd));
+    }
 }

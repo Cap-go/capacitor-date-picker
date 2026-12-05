@@ -102,7 +102,11 @@ class DatePicker {
                     minEnd,
                     options.max,
                     (endDate) -> {
-                        callback.resolveRange(DateParser.format(startDate, options), DateParser.format(endDate, options));
+                        // The end dialog's minimum only stops an earlier day; on the start day itself the
+                        // end seed's time of day can still be earlier than the start. Never return an end
+                        // before the start: clamp it to the start.
+                        Date end = latest(startDate, endDate);
+                        callback.resolveRange(DateParser.format(startDate, options), DateParser.format(end, options));
                     },
                     callback
                 );
@@ -264,7 +268,9 @@ class DatePicker {
      */
     private void fillDialogWidth(Dialog dialog, Runnable rebuildNarrower) {
         Window window = dialog.getWindow();
-        if (window == null) {
+        // A dialog dismissed between show() and this on-show callback must not register the host
+        // listener: its dismiss listener has already run, so nothing would ever remove it.
+        if (window == null || !dialog.isShowing()) {
             return;
         }
         boolean landscapeLayout = dialog.getContext().getResources().getConfiguration().orientation == Configuration.ORIENTATION_LANDSCAPE;
@@ -441,7 +447,8 @@ class DatePicker {
         return wrapper;
     }
 
-    private Date latest(Date first, Date second) {
+    /** The later of the two dates; {@code second} when {@code first} is null. */
+    static Date latest(Date first, Date second) {
         if (first == null) {
             return second;
         }
