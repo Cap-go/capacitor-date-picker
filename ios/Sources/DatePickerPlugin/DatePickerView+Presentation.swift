@@ -86,3 +86,64 @@ extension DatePickerView {
         }
     }
 }
+
+// MARK: - Layout
+
+enum DatePickerLayout {
+    /// Widest the bottom sheet gets, so Cancel and Done stay close together on wide screens such as
+    /// an unfolded foldable or an iPad, instead of sitting at opposite edges of the display.
+    static let maxSheetWidth: CGFloat = 600
+    /// Widest the centered inline card gets.
+    static let maxCardWidth: CGFloat = 390
+    /// Space kept between the centered card and the safe area.
+    static let cardMargin: CGFloat = 16
+}
+
+extension DatePickerView {
+    func configurePanel() {
+        panel.translatesAutoresizingMaskIntoConstraints = false
+        panel.layer.cornerRadius = isInline ? 12 : 16
+        panel.layer.cornerCurve = .continuous
+        if !isInline {
+            panel.layer.maskedCorners = [.layerMinXMinYCorner, .layerMaxXMinYCorner]
+        }
+        panel.layer.masksToBounds = true
+        addSubview(panel)
+
+        // Layout is relative to the safe area and uses constraints only (never a cached screen size),
+        // so the picker re-lays out on a live fold, unfold or rotation and keeps clear of the status
+        // bar, notch, Dynamic Island and the cover-screen camera of foldables.
+        let safeArea = safeAreaLayoutGuide
+        if isInline {
+            let centerX = panel.centerXAnchor.constraint(equalTo: safeArea.centerXAnchor)
+            let centerY = panel.centerYAnchor.constraint(equalTo: safeArea.centerYAnchor)
+            // Centering gives way before the panel is allowed to cross the safe area.
+            centerX.priority = .defaultHigh
+            centerY.priority = .defaultHigh
+            NSLayoutConstraint.activate([
+                centerX,
+                centerY,
+                panel.widthAnchor.constraint(lessThanOrEqualToConstant: DatePickerLayout.maxCardWidth),
+                panel.leadingAnchor.constraint(greaterThanOrEqualTo: safeArea.leadingAnchor, constant: DatePickerLayout.cardMargin),
+                panel.trailingAnchor.constraint(lessThanOrEqualTo: safeArea.trailingAnchor, constant: -DatePickerLayout.cardMargin),
+                panel.topAnchor.constraint(greaterThanOrEqualTo: safeArea.topAnchor, constant: DatePickerLayout.cardMargin),
+                panel.bottomAnchor.constraint(lessThanOrEqualTo: safeArea.bottomAnchor, constant: -DatePickerLayout.cardMargin)
+            ])
+        } else {
+            // The sheet runs to the bottom screen edge so its background fills the home-indicator area;
+            // the buttons stay above it through the panel's safe area. It fills the width of a phone,
+            // but is capped and centered on wide screens.
+            let fillWidth = panel.widthAnchor.constraint(equalTo: widthAnchor)
+            // Just below required: only the width cap may beat it, never the picker's content hugging.
+            fillWidth.priority = UILayoutPriority(UILayoutPriority.required.rawValue - 1)
+            NSLayoutConstraint.activate([
+                panel.centerXAnchor.constraint(equalTo: centerXAnchor),
+                fillWidth,
+                panel.widthAnchor.constraint(lessThanOrEqualToConstant: DatePickerLayout.maxSheetWidth),
+                panel.widthAnchor.constraint(lessThanOrEqualTo: widthAnchor),
+                panel.topAnchor.constraint(greaterThanOrEqualTo: safeArea.topAnchor),
+                panel.bottomAnchor.constraint(equalTo: bottomAnchor)
+            ])
+        }
+    }
+}
