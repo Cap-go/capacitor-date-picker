@@ -1,5 +1,6 @@
 package app.capgo.datepicker;
 
+import android.app.Activity;
 import android.app.AlertDialog;
 import android.app.DatePickerDialog;
 import android.app.Dialog;
@@ -7,6 +8,7 @@ import android.app.TimePickerDialog;
 import android.content.Context;
 import android.content.res.Configuration;
 import android.view.ContextThemeWrapper;
+import android.view.View;
 import android.view.Window;
 import android.view.WindowManager;
 import android.widget.Button;
@@ -17,6 +19,11 @@ import java.util.Date;
 import java.util.Locale;
 
 class DatePicker {
+
+    /** Widest a picker dialog gets, so it stays compact on unfolded foldables and tablets. */
+    private static final int MAX_DIALOG_WIDTH_DP = 400;
+    /** Space kept between the dialog and the screen edges on narrow screens. */
+    private static final int DIALOG_MARGIN_DP = 16;
 
     private final DatePickerOptions options;
     private final Context context;
@@ -202,11 +209,60 @@ class DatePicker {
         dialog.show();
     }
 
+    /**
+     * Sizes the dialog to the screen it is on: the full width minus a margin on a phone, but no wider
+     * than {@link #MAX_DIALOG_WIDTH_DP} on a wide screen such as an unfolded foldable or a tablet, where
+     * a full-width dialog would leave the fixed-width calendar or clock stranded in a huge empty card.
+     * The width is recomputed whenever the activity window resizes (fold, unfold, rotation,
+     * multi-window), because the activity keeps running and the dialog is not recreated.
+     */
     private void fillDialogWidth(Dialog dialog) {
         Window window = dialog.getWindow();
-        if (window != null) {
-            window.setLayout(WindowManager.LayoutParams.MATCH_PARENT, WindowManager.LayoutParams.WRAP_CONTENT);
+        if (window == null) {
+            return;
         }
+        applyDialogWidth(window);
+
+        View host = hostDecorView();
+        if (host == null) {
+            return;
+        }
+        View.OnLayoutChangeListener resizeListener = (view, left, top, right, bottom, oldLeft, oldTop, oldRight, oldBottom) -> {
+            if (right - left != oldRight - oldLeft && dialog.isShowing()) {
+                applyDialogWidth(window);
+            }
+        };
+        host.addOnLayoutChangeListener(resizeListener);
+        dialog.setOnDismissListener((view) -> {
+            host.removeOnLayoutChangeListener(resizeListener);
+            if (activeDialog == dialog) {
+                activeDialog = null;
+            }
+        });
+    }
+
+    private void applyDialogWidth(Window window) {
+        float density = context.getResources().getDisplayMetrics().density;
+        int available = hostWidth() - Math.round(2 * DIALOG_MARGIN_DP * density);
+        int maxWidth = Math.round(MAX_DIALOG_WIDTH_DP * density);
+        int width = available > 0 ? Math.min(available, maxWidth) : WindowManager.LayoutParams.MATCH_PARENT;
+        window.setLayout(width, WindowManager.LayoutParams.WRAP_CONTENT);
+    }
+
+    private int hostWidth() {
+        View host = hostDecorView();
+        if (host != null && host.getWidth() > 0) {
+            return host.getWidth();
+        }
+        return context.getResources().getDisplayMetrics().widthPixels;
+    }
+
+    private View hostDecorView() {
+        if (context instanceof Activity) {
+            Window window = ((Activity) context).getWindow();
+            return window == null ? null : window.getDecorView();
+        }
+        return null;
     }
 
     private void applyMinuteStep(TimePickerDialog dialog, int initialMinute) {
