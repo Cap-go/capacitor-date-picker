@@ -17,6 +17,7 @@ import android.widget.TimePicker;
 import java.util.Calendar;
 import java.util.Date;
 import java.util.Locale;
+import java.util.TimeZone;
 
 class DatePicker {
 
@@ -111,25 +112,46 @@ class DatePicker {
     }
 
     private void launchDate(String title, Date initialDate, Date min, Date max, DateSelection selection, DatePickerCallback callback) {
-        Calendar calendar = calendar(initialDate);
+        Calendar initial = calendar(initialDate);
+        launchDate(
+            title,
+            initial.get(Calendar.YEAR),
+            initial.get(Calendar.MONTH),
+            initial.get(Calendar.DAY_OF_MONTH),
+            initialDate,
+            min,
+            max,
+            selection,
+            callback
+        );
+    }
 
+    /**
+     * Opens a date dialog showing {@code year}/{@code month}/{@code day}. The time of day of the
+     * selected date always comes from {@code timeSeed}, kept apart from the displayed day, so reopening
+     * the dialog (see {@code rebuildNarrower}) never shifts the time, for example across a DST change.
+     */
+    private void launchDate(
+        String title,
+        int year,
+        int month,
+        int day,
+        Date timeSeed,
+        Date min,
+        Date max,
+        DateSelection selection,
+        DatePickerCallback callback
+    ) {
         DatePickerDialog dialog = new DatePickerDialog(
             localizedContext(),
             theme,
-            (view, year, month, dayOfMonth) -> {
-                Calendar selected = calendar(new Date());
-                selected.set(Calendar.YEAR, year);
-                selected.set(Calendar.MONTH, month);
-                selected.set(Calendar.DAY_OF_MONTH, dayOfMonth);
-                selected.set(Calendar.HOUR_OF_DAY, calendar.get(Calendar.HOUR_OF_DAY));
-                selected.set(Calendar.MINUTE, calendar.get(Calendar.MINUTE));
-                selected.set(Calendar.SECOND, calendar.get(Calendar.SECOND));
-                selected.set(Calendar.MILLISECOND, calendar.get(Calendar.MILLISECOND));
-                selection.onSelected(selected.getTime());
-            },
-            calendar.get(Calendar.YEAR),
-            calendar.get(Calendar.MONTH),
-            calendar.get(Calendar.DAY_OF_MONTH)
+            (view, selectedYear, selectedMonth, selectedDay) ->
+                selection.onSelected(
+                    combineDateAndTime(options.timeZoneValue(), options.localeValue(), selectedYear, selectedMonth, selectedDay, timeSeed)
+                ),
+            year,
+            month,
+            day
         );
 
         if (title != null) {
@@ -146,10 +168,12 @@ class DatePicker {
         // while it is open, which clips the last weekday column. Reopen it at the new width instead,
         // keeping the date the user has selected so far.
         Runnable rebuildNarrower = () -> {
-            Calendar current = calendar(initialDate);
-            current.set(dialog.getDatePicker().getYear(), dialog.getDatePicker().getMonth(), dialog.getDatePicker().getDayOfMonth());
+            android.widget.DatePicker picker = dialog.getDatePicker();
+            int shownYear = picker.getYear();
+            int shownMonth = picker.getMonth();
+            int shownDay = picker.getDayOfMonth();
             dialog.dismiss();
-            launchDate(title, current.getTime(), min, max, selection, callback);
+            launchDate(title, shownYear, shownMonth, shownDay, timeSeed, min, max, selection, callback);
         };
         configureDialog(dialog, callback, rebuildNarrower);
         showDialog(dialog);
@@ -374,6 +398,21 @@ class DatePicker {
             return new MinuteValue(0, 1);
         }
         return new MinuteValue(snapped, 0);
+    }
+
+    /**
+     * The given calendar day at the time of day of {@code timeSeed}, both read in {@code timeZone}.
+     * Fields are set on a calendar instead of adding millisecond offsets, so a DST change between the
+     * two days keeps the wall-clock time.
+     */
+    static Date combineDateAndTime(TimeZone timeZone, Locale locale, int year, int month, int day, Date timeSeed) {
+        Calendar seed = Calendar.getInstance(timeZone, locale);
+        seed.setTime(timeSeed);
+        Calendar combined = Calendar.getInstance(timeZone, locale);
+        combined.clear();
+        combined.set(year, month, day, seed.get(Calendar.HOUR_OF_DAY), seed.get(Calendar.MINUTE), seed.get(Calendar.SECOND));
+        combined.set(Calendar.MILLISECOND, seed.get(Calendar.MILLISECOND));
+        return combined.getTime();
     }
 
     private Calendar calendar(Date date) {
