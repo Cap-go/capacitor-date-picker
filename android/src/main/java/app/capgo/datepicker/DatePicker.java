@@ -169,6 +169,9 @@ class DatePicker {
         // keeping the date the user has selected so far.
         Runnable rebuildNarrower = () -> {
             android.widget.DatePicker picker = dialog.getDatePicker();
+            // Commit a value typed into a spinner field (spinner themes) before reading it, as the
+            // framework's own OK handler does; otherwise the rebuild would drop the pending edit.
+            picker.clearFocus();
             int shownYear = picker.getYear();
             int shownMonth = picker.getMonth();
             int shownDay = picker.getDayOfMonth();
