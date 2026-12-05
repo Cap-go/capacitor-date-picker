@@ -20,14 +20,21 @@ import java.util.Locale;
 
 class DatePicker {
 
-    /** Widest a picker dialog gets, so it stays compact on unfolded foldables and tablets. */
-    private static final int MAX_DIALOG_WIDTH_DP = 400;
+    /**
+     * Widest a picker dialog with the portrait layout (header above the calendar or clock) gets, so it
+     * stays compact on unfolded foldables and tablets.
+     */
+    private static final int MAX_PORTRAIT_DIALOG_WIDTH_DP = 400;
+    /**
+     * Widest a picker dialog with the landscape layout (header beside the calendar or clock) gets. That
+     * layout needs more room: the clock alone takes about 328dp with its margins.
+     */
+    private static final int MAX_LANDSCAPE_DIALOG_WIDTH_DP = 560;
     /** Space kept between the dialog and the screen edges on narrow screens. */
     private static final int DIALOG_MARGIN_DP = 16;
 
     private final DatePickerOptions options;
     private final Context context;
-    private final Context localizedContext;
     private final int theme;
     private Dialog activeDialog;
     private DatePickerCallback activeCallback;
@@ -36,7 +43,6 @@ class DatePicker {
         this.options = options;
         this.context = context;
         this.theme = DatePickerTheme.get(options.theme, context);
-        this.localizedContext = localizedContext(context, options.localeValue(), theme);
     }
 
     void open(DatePickerCallback callback) {
@@ -108,7 +114,7 @@ class DatePicker {
         Calendar calendar = calendar(initialDate);
 
         DatePickerDialog dialog = new DatePickerDialog(
-            localizedContext,
+            localizedContext(),
             theme,
             (view, year, month, dayOfMonth) -> {
                 Calendar selected = calendar(new Date());
@@ -136,7 +142,16 @@ class DatePicker {
             dialog.getDatePicker().setMaxDate(max.getTime());
         }
 
-        configureDialog(dialog, callback);
+        // The framework calendar keeps the cell widths of its month pages when its window gets narrower
+        // while it is open, which clips the last weekday column. Reopen it at the new width instead,
+        // keeping the date the user has selected so far.
+        Runnable rebuildNarrower = () -> {
+            Calendar current = calendar(initialDate);
+            current.set(dialog.getDatePicker().getYear(), dialog.getDatePicker().getMonth(), dialog.getDatePicker().getDayOfMonth());
+            dialog.dismiss();
+            launchDate(title, current.getTime(), min, max, selection, callback);
+        };
+        configureDialog(dialog, callback, rebuildNarrower);
         showDialog(dialog);
     }
 
@@ -145,7 +160,7 @@ class DatePicker {
         int minute = minuteForStep(calendar.get(Calendar.MINUTE), false).minute;
 
         TimePickerDialog dialog = new TimePickerDialog(
-            localizedContext,
+            localizedContext(),
             theme,
             (view, hourOfDay, selectedMinute) -> {
                 MinuteValue minuteValue = minuteForStep(selectedMinute, true);
@@ -167,16 +182,16 @@ class DatePicker {
         dialog.setOnShowListener((view) -> {
             configureButtons(dialog, callback);
             applyMinuteStep(dialog, minute);
-            fillDialogWidth(dialog);
+            fillDialogWidth(dialog, null);
         });
         dialog.setOnCancelListener((view) -> callback.resolveValue(null));
         showDialog(dialog);
     }
 
-    private void configureDialog(DatePickerDialog dialog, DatePickerCallback callback) {
+    private void configureDialog(DatePickerDialog dialog, DatePickerCallback callback, Runnable rebuildNarrower) {
         dialog.setOnShowListener((view) -> {
             configureButtons(dialog, callback);
-            fillDialogWidth(dialog);
+            fillDialogWidth(dialog, rebuildNarrower);
         });
         dialog.setOnCancelListener((view) -> callback.resolveValue(null));
     }
@@ -210,27 +225,43 @@ class DatePicker {
     }
 
     /**
-     * Sizes the dialog to the screen it is on: the full width minus a margin on a phone, but no wider
-     * than {@link #MAX_DIALOG_WIDTH_DP} on a wide screen such as an unfolded foldable or a tablet, where
-     * a full-width dialog would leave the fixed-width calendar or clock stranded in a huge empty card.
+     * Sizes the dialog to the screen it is on: the full width minus a margin on a phone, but capped on a
+     * wide screen such as an unfolded foldable or a tablet, where a full-width dialog would leave the
+     * fixed-width calendar or clock stranded in a huge empty card. The cap follows the layout variant the
+     * dialog was inflated with (the landscape variant puts the header beside the picker and needs more
+     * room); that variant does not change while the dialog is open, so it is read once here.
      * The width is recomputed whenever the activity window resizes (fold, unfold, rotation,
-     * multi-window), because the activity keeps running and the dialog is not recreated.
+     * multi-window), because the activity keeps running and the dialog is not recreated. When the dialog
+     * would get narrower and {@code rebuildNarrower} is set, that action runs instead (after the current
+     * layout pass), for pickers that cannot re-lay out at a smaller width.
      */
-    private void fillDialogWidth(Dialog dialog) {
+    private void fillDialogWidth(Dialog dialog, Runnable rebuildNarrower) {
         Window window = dialog.getWindow();
         if (window == null) {
             return;
         }
-        applyDialogWidth(window);
+        boolean landscapeLayout = dialog.getContext().getResources().getConfiguration().orientation == Configuration.ORIENTATION_LANDSCAPE;
+        int maxWidthDp = landscapeLayout ? MAX_LANDSCAPE_DIALOG_WIDTH_DP : MAX_PORTRAIT_DIALOG_WIDTH_DP;
+        int[] currentWidth = {applyDialogWidth(window, maxWidthDp)};
 
         View host = hostDecorView();
         if (host == null) {
             return;
         }
         View.OnLayoutChangeListener resizeListener = (view, left, top, right, bottom, oldLeft, oldTop, oldRight, oldBottom) -> {
-            if (right - left != oldRight - oldLeft && dialog.isShowing()) {
-                applyDialogWidth(window);
+            if (right - left == oldRight - oldLeft || !dialog.isShowing()) {
+                return;
             }
+            int width = dialogWidth(maxWidthDp);
+            if (rebuildNarrower != null && width < currentWidth[0]) {
+                view.post(() -> {
+                    if (dialog.isShowing()) {
+                        rebuildNarrower.run();
+                    }
+                });
+                return;
+            }
+            currentWidth[0] = applyDialogWidth(window, maxWidthDp);
         };
         host.addOnLayoutChangeListener(resizeListener);
         dialog.setOnDismissListener((view) -> {
@@ -241,12 +272,19 @@ class DatePicker {
         });
     }
 
-    private void applyDialogWidth(Window window) {
+    /** Applies {@link #dialogWidth(int)} to the window and returns it. */
+    private int applyDialogWidth(Window window, int maxWidthDp) {
+        int width = dialogWidth(maxWidthDp);
+        window.setLayout(width, WindowManager.LayoutParams.WRAP_CONTENT);
+        return width;
+    }
+
+    /** The host width minus the side margins, capped at {@code maxWidthDp}. */
+    private int dialogWidth(int maxWidthDp) {
         float density = context.getResources().getDisplayMetrics().density;
         int available = hostWidth() - Math.round(2 * DIALOG_MARGIN_DP * density);
-        int maxWidth = Math.round(MAX_DIALOG_WIDTH_DP * density);
-        int width = available > 0 ? Math.min(available, maxWidth) : WindowManager.LayoutParams.MATCH_PARENT;
-        window.setLayout(width, WindowManager.LayoutParams.WRAP_CONTENT);
+        int maxWidth = Math.round(maxWidthDp * density);
+        return available > 0 ? Math.min(available, maxWidth) : WindowManager.LayoutParams.MATCH_PARENT;
     }
 
     private int hostWidth() {
@@ -342,6 +380,15 @@ class DatePicker {
         Calendar calendar = Calendar.getInstance(options.timeZoneValue(), options.localeValue());
         calendar.setTime(date);
         return calendar;
+    }
+
+    /**
+     * A themed context with the requested locale, built from the activity's current configuration each
+     * time a dialog opens, so a dialog opened after a fold, unfold or rotation sees the current screen
+     * size instead of the one captured when the picker was first opened.
+     */
+    private Context localizedContext() {
+        return localizedContext(context, options.localeValue(), theme);
     }
 
     private Context localizedContext(Context base, Locale locale, int theme) {
