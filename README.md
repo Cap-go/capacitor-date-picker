@@ -30,6 +30,7 @@ We build, improve and fix our plugins with heavy use of AI, so issues usually ge
 
 ## Key features
 
+- **Foldable ready**: tested on iPhone Duo folded, unfolded and while folding. See [Foldables, tablets and split screen](#foldables-tablets-and-split-screen).
 - **Picker modes**: `date`, `time`, `dateAndTime`, `countDownTimer`, `yearAndMonth` (iOS and web) and `range`.
 - **Range picking**: `presentRange()` returns a start and end date.
 - **Customization**: `locale`, light, dark, or system-following (`auto`) `theme`, and `minuteStep` for time pickers.
@@ -96,6 +97,13 @@ Capacitor 9 needs Node.js 24+, iOS 16+ (Xcode 27) and Android minSdk 26 / compil
 APIs that were deprecated in v8 are removed in v9:
 
 - `steps` option: use `minuteStep`.
+
+## Foldables, tablets and split screen
+
+Pickers stay clear of foldable camera cutouts and are sized for wide screens.
+
+- **iPhone Duo**: tested on the folded cover screen, the unfolded inner screen, and while folding and unfolding live.
+- **Android foldables (Galaxy Z Fold, Pixel Fold), tablets and multi-window**: The plugin follows the live window size instead of a size cached at launch.
 
 ## Install
 
