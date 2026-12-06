@@ -30,7 +30,7 @@ We build, improve and fix our plugins with heavy use of AI, so issues usually ge
 
 ## Key features
 
-- **Foldable ready**: tested on iPhone Duo folded, unfolded and while folding. See [Foldables, tablets and split screen](#foldables-tablets-and-split-screen).
+- **Foldable ready**: tested on iPhone Duo and Pixel 9 Pro Fold. See [Foldables, tablets and split screen](#foldables-tablets-and-split-screen).
 - **Picker modes**: `date`, `time`, `dateAndTime`, `countDownTimer`, `yearAndMonth` (iOS and web) and `range`.
 - **Range picking**: `presentRange()` returns a start and end date.
 - **Customization**: `locale`, light, dark, or system-following (`auto`) `theme`, and `minuteStep` for time pickers.
@@ -100,10 +100,10 @@ APIs that were deprecated in v8 are removed in v9:
 
 ## Foldables, tablets and split screen
 
-Pickers stay clear of foldable camera cutouts and are sized for wide screens.
+Pickers stay clear of foldable camera cutouts, are sized for wide screens, and re-lay out if the device folds or unfolds while a picker is open.
 
-- **iPhone Duo**: tested on the folded cover screen, the unfolded inner screen, and while folding and unfolding live.
-- **Android foldables (Galaxy Z Fold, Pixel Fold), tablets and multi-window**: The plugin follows the live window size instead of a size cached at launch.
+- **iPhone Duo**: tested on the iPhone Duo simulator (iOS 27.2) on the folded cover screen, the unfolded inner screen, and through a live fold and unfold.
+- **Android foldables**: tested on a Pixel 9 Pro Fold emulator (Android 16) folded, unfolded and through a live fold. An open picker re-lays out to the new width.
 
 ## Install
 
