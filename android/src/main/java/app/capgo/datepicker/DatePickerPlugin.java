@@ -11,6 +11,7 @@ import java.text.ParseException;
 @CapacitorPlugin(name = "DatePicker")
 public class DatePickerPlugin extends Plugin {
 
+    private final String pluginVersion = "9.0.0";
     private DatePickerOptions options;
     private DatePicker activePicker;
 
@@ -43,7 +44,7 @@ public class DatePickerPlugin extends Plugin {
     @PluginMethod
     public void getPluginVersion(PluginCall call) {
         JSObject response = new JSObject();
-        response.put("version", "android");
+        response.put("version", pluginVersion);
         call.resolve(response);
     }
 

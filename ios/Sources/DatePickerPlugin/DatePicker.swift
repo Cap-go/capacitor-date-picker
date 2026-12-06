@@ -1,12 +1,6 @@
 import Foundation
 import UIKit
 
-@objc public class DatePicker: NSObject {
-    @objc public func getPluginVersion() -> String {
-        return "ios"
-    }
-}
-
 final class DatePickerView: UIView {
     let picker = UIDatePicker()
 
