@@ -9,6 +9,8 @@ const output = document.getElementById('plugin-output');
 const dateButton = document.getElementById('pick-date');
 const timeButton = document.getElementById('pick-time');
 const rangeButton = document.getElementById('pick-range');
+const wheelsButton = document.getElementById('pick-wheels');
+const darkButton = document.getElementById('pick-dark');
 const hideButton = document.getElementById('hide-picker');
 const versionButton = document.getElementById('get-version');
 
@@ -57,6 +59,30 @@ rangeButton.addEventListener('click', () =>
       format: 'yyyy-MM-dd',
       startTitle: 'Start date',
       endTitle: 'End date',
+    }),
+  ),
+);
+
+wheelsButton.addEventListener('click', () =>
+  run(() =>
+    DatePicker.present({
+      mode: 'dateAndTime',
+      date: '2026-05-27T09:30:00',
+      format: "yyyy-MM-dd'T'HH:mm",
+      title: 'Select date and time',
+      ios: { style: 'wheels' },
+    }),
+  ),
+);
+
+darkButton.addEventListener('click', () =>
+  run(() =>
+    DatePicker.present({
+      mode: 'date',
+      date: '2026-05-27',
+      format: 'yyyy-MM-dd',
+      title: 'Select date',
+      theme: 'dark',
     }),
   ),
 );

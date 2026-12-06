@@ -22,11 +22,6 @@ final class DatePickerView: UIView {
     let blur = UIVisualEffectView(effect: nil)
     let blurEffect = UIBlurEffect(style: .dark)
     var isDismissing = false
-    // The sheet runs to the screen edge so its background fills the home-indicator area;
-    // the buttons stay above it through the panel's safe area.
-    private lazy var bottomConstraint = panel.bottomAnchor.constraint(equalTo: bottomAnchor)
-    private lazy var centerConstraint = panel.centerYAnchor.constraint(equalTo: centerYAnchor)
-
     init(options: DatePickerOptions) {
         self.options = options
         super.init(frame: .zero)
@@ -67,35 +62,6 @@ final class DatePickerView: UIView {
         configurePicker()
         configureButtons()
         configureTheme()
-    }
-
-    private func configurePanel() {
-        panel.translatesAutoresizingMaskIntoConstraints = false
-        panel.layer.cornerRadius = isInline ? 12 : 16
-        panel.layer.cornerCurve = .continuous
-        if !isInline {
-            panel.layer.maskedCorners = [.layerMinXMinYCorner, .layerMaxXMinYCorner]
-        }
-        panel.layer.masksToBounds = true
-        addSubview(panel)
-
-        let width = options.style == "inline"
-            ? panel.widthAnchor.constraint(lessThanOrEqualToConstant: 390)
-            : panel.widthAnchor.constraint(equalTo: widthAnchor)
-        width.priority = .required
-
-        NSLayoutConstraint.activate([
-            panel.centerXAnchor.constraint(equalTo: centerXAnchor),
-            width
-        ])
-
-        if options.style == "inline" {
-            centerConstraint.isActive = true
-            panel.leadingAnchor.constraint(greaterThanOrEqualTo: leadingAnchor, constant: 16).isActive = true
-            panel.trailingAnchor.constraint(lessThanOrEqualTo: trailingAnchor, constant: -16).isActive = true
-        } else {
-            bottomConstraint.isActive = true
-        }
     }
 
     private func configureTitle() {

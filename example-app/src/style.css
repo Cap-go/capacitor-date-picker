@@ -3,7 +3,12 @@ html {
   -webkit-text-size-adjust: 100%;
   text-size-adjust: 100%;
   touch-action: manipulation;
-  padding: env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left);
+}
+
+*,
+*::before,
+*::after {
+  box-sizing: border-box;
 }
 
 body {
@@ -18,17 +23,23 @@ body {
   color: #e2e8f0;
 }
 
+/* Keep content clear of the status bar, notch, punch-hole and foldable cover cameras, with no
+   horizontal scroll and no extra vertical scroll on short cover screens. */
 body {
   margin: 0;
   min-height: 100vh;
+  min-height: 100dvh;
   display: flex;
   justify-content: center;
   align-items: center;
-  padding: 1.5rem;
+  overflow-x: hidden;
+  padding: max(1rem, env(safe-area-inset-top)) max(1rem, env(safe-area-inset-right))
+    max(1rem, env(safe-area-inset-bottom)) max(1rem, env(safe-area-inset-left));
 }
 
 main.container {
   width: min(560px, 100%);
+  min-width: 0;
   background: rgba(15, 23, 42, 0.88);
   border-radius: 14px;
   padding: 1.5rem;
@@ -76,6 +87,26 @@ input {
   font-size: 1rem;
 }
 
+.panes {
+  display: flex;
+  flex-direction: column;
+  gap: 0.9rem;
+  min-width: 0;
+}
+
+/* Wide screens (unfolded foldables, tablets, landscape): actions and output side by side. */
+@media (min-width: 720px) {
+  main.container {
+    width: min(880px, 100%);
+  }
+
+  .panes {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+    align-items: start;
+  }
+}
+
 .actions {
   display: flex;
   gap: 0.7rem;
@@ -99,6 +130,9 @@ button:hover {
 
 pre#plugin-output {
   margin: 0;
+  min-width: 0;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
   min-height: 110px;
   max-height: 260px;
   overflow: auto;
