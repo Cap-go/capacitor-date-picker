@@ -3,6 +3,7 @@ import Foundation
 
 @objc(DatePickerPlugin)
 public class DatePickerPlugin: CAPPlugin, CAPBridgedPlugin {
+    private let pluginVersion: String = "9.0.0"
     public let identifier = "DatePickerPlugin"
     public let jsName = "DatePicker"
     public let pluginMethods: [CAPPluginMethod] = [
@@ -12,7 +13,6 @@ public class DatePickerPlugin: CAPPlugin, CAPBridgedPlugin {
         CAPPluginMethod(name: "getPluginVersion", returnType: CAPPluginReturnPromise)
     ]
 
-    private let implementation = DatePicker()
     private var baseOptions = DatePickerOptions()
     private var activeView: DatePickerView?
     private var activeCall: CAPPluginCall?
@@ -37,7 +37,7 @@ public class DatePickerPlugin: CAPPlugin, CAPBridgedPlugin {
 
     @objc func getPluginVersion(_ call: CAPPluginCall) {
         call.resolve([
-            "version": implementation.getPluginVersion()
+            "version": self.pluginVersion
         ])
     }
 

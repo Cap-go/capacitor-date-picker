@@ -2,11 +2,6 @@ import XCTest
 @testable import DatePickerPlugin
 
 class DatePickerTests: XCTestCase {
-    func testGetPluginVersion() {
-        let implementation = DatePicker()
-        XCTAssertEqual("ios", implementation.getPluginVersion())
-    }
-
     func testFontColorOptionIsStoredOnIosOptions() {
         let options = DatePickerOptions()
         options.fontColor = "#FF5500"
