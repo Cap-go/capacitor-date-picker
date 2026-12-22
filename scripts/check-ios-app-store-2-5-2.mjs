@@ -216,14 +216,18 @@ function findUnescapedDelimiter(source, start, delimiter, stopAtNewline = false)
 }
 
 function canStartBareRegex(emittedOut) {
+  if (/(?:^|\r?\n)[ \t]*$/.test(emittedOut)) {
+    return true;
+  }
   const trimmed = emittedOut.trimEnd();
-  if (trimmed.length === 0) {
+  if (
+    /(?:^|[^\w.])(?:return|throw|try|await|if|else|guard|while|switch|case|where|in|yield|do|repeat|as|is|any|some|consume|borrowing|sending|copy|unsafe|each|for|catch|defer|default)$/.test(
+      trimmed,
+    )
+  ) {
     return true;
   }
-  if (/\b(?:return|throw|in|where|case|yield)$/.test(trimmed)) {
-    return true;
-  }
-  return !/[\w\])]/.test(trimmed[trimmed.length - 1]);
+  return !/[\w\])`]/.test(trimmed[trimmed.length - 1]);
 }
 
 function countHashes(source, start) {
@@ -578,7 +582,11 @@ function runSelfTest() {
     slider.setValue(defaults.float(forKey: "volume"), animated: true)
     let ratio = a / b / c
     let tightRatio = a/b/c
+    let propRatio = obj.in/2/3
   `;
+  const badConditionalTryBareRegex = `if try /"/.wholeMatch(in: text) != nil { let c = NSClassFromString(className) }`;
+  const badIfBareRegex = `if /"/.firstMatch(in: text) != nil { let c = NSClassFromString(className) }`;
+  const badNewlineBareRegex = `let x = 1\n/"/.firstMatch(in: text)\nlet c = NSClassFromString(className)`;
   const badEscapedExtendedRegex = `let pattern = #/a\\/#"b/#\nlet sel = Selector("test:")`;
   const badDoubleBackslashExtendedRegex = `let pattern = #/a\\\\/#\nlet sel = Selector("test:")`;
   const badBareRegex = `let pattern = /"/\nlet sel = Selector("test:")`;
@@ -624,6 +632,9 @@ function runSelfTest() {
 
   const expectations = [
     [good, 0, "good fixture"],
+    [badConditionalTryBareRegex, "NSClassFromString", "bare regex after try keyword before NSClassFromString"],
+    [badIfBareRegex, "NSClassFromString", "bare regex after if keyword before NSClassFromString"],
+    [badNewlineBareRegex, "NSClassFromString", "bare regex at start of line before NSClassFromString"],
     [badEscapedExtendedRegex, "selectorInitializer", "escaped slash inside extended regex before Selector"],
     [badDoubleBackslashExtendedRegex, "selectorInitializer", "escaped backslash before closing extended regex"],
     [badBareRegex, "selectorInitializer", "bare regex containing quote before Selector"],
