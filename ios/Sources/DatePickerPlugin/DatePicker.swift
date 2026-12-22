@@ -183,7 +183,7 @@ final class DatePickerView: UIView {
             if #available(iOS 17.4, *) {
                 picker.datePickerMode = .yearAndMonth
             } else {
-                picker.datePickerMode = UIDatePicker.Mode(rawValue: 4269) ?? .date
+                picker.datePickerMode = .date
             }
             return
         }

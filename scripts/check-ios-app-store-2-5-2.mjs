@@ -38,7 +38,7 @@ const HARD_BAN_RULES = [
   { id: "dlopen", pattern: /\bdlopen\s*\(/g },
   { id: "dlsym", pattern: /\bdlsym\s*\(/g },
   { id: "selectorInitializer", pattern: /\bSelector\s*\(/g },
-  { id: "respondsToSelector", pattern: /\bresponds\s*\(\s*to:/g },
+  { id: "respondsToSelector", pattern: /\bresponds\s*\(\s*to\s*:/g },
   { id: "deadAllowlistComment", pattern: /appstore-2\.5\.2-allow:/g },
 ];
 
@@ -65,7 +65,7 @@ const RUNTIME_NAME_RULES = [
 ];
 
 const QUALIFIED_FOR_KEY = /forKey:\s*[A-Za-z_][\w]*(?:\.[A-Za-z_][\w]*)+/;
-const INLINE_FOR_KEY = /forKey:\s*"/;
+const INLINE_FOR_KEY = /forKey:\s*#*"/;
 const UNQUALIFIED_FOR_KEY = /forKey:\s*(?![A-Za-z_][\w]*\.)[A-Za-z_][\w]*\s*[,)]/;
 
 function walkSwiftFiles(rootDir) {
@@ -191,97 +191,133 @@ function findClosingParen(txt, openIndex) {
   return -1;
 }
 
-function maskRegion(source, maskStrings) {
+function countHashes(source, start) {
+  let count = 0;
+  while (source[start + count] === "#") {
+    count += 1;
+  }
+  return count;
+}
+
+function readBlockCommentMasked(source, start) {
+  let i = start + 2;
+  let depth = 1;
+  let out = "  ";
+  while (i < source.length && depth > 0) {
+    const pair = source.slice(i, i + 2);
+    if (pair === "/*") {
+      depth += 1;
+      out += "  ";
+      i += 2;
+    } else if (pair === "*/") {
+      depth -= 1;
+      out += "  ";
+      i += 2;
+    } else {
+      out += source[i] === "\n" ? "\n" : " ";
+      i += 1;
+    }
+  }
+  return { out, next: i };
+}
+
+function maskSwift(source, maskStrings) {
   let out = "";
   let i = 0;
-  let blockDepth = 0;
-  let inLineComment = false;
-  let inMultiline = false;
-  let inString = false;
+  /** @type {Array<{kind: "code", parenDepth: number} | {kind: "string", hashes: number, multiline: boolean}>} */
+  const stack = [{ kind: "code", parenDepth: 0 }];
+
+  const maskChar = (ch) => (maskStrings && ch !== "\n" ? " " : ch);
+  const maskSlice = (slice) =>
+    maskStrings ? slice.replace(/[^\n]/g, " ") : slice;
 
   while (i < source.length) {
+    const top = stack[stack.length - 1];
     const ch = source[i];
     const next = source[i + 1];
 
-    if (inLineComment) {
-      out += ch === "\n" ? "\n" : " ";
-      if (ch === "\n") inLineComment = false;
-      i += 1;
-      continue;
-    }
-
-    if (blockDepth > 0) {
+    if (top.kind === "code") {
+      if (ch === "/" && next === "/") {
+        while (i < source.length && source[i] !== "\n") {
+          out += " ";
+          i += 1;
+        }
+        continue;
+      }
       if (ch === "/" && next === "*") {
-        blockDepth += 1;
-        out += "  ";
-        i += 2;
-      } else if (ch === "*" && next === "/") {
-        blockDepth -= 1;
-        out += "  ";
-        i += 2;
-      } else {
-        out += ch === "\n" ? "\n" : " ";
-        i += 1;
+        const block = readBlockCommentMasked(source, i);
+        out += block.out;
+        i = block.next;
+        continue;
       }
-      continue;
-    }
-
-    if (inMultiline) {
-      if (ch === "\\" && next !== undefined) {
-        out += maskStrings ? (ch === "\n" ? "\n" : " ") + (next === "\n" ? "\n" : " ") : ch + next;
-        i += 2;
-      } else if (source.slice(i, i + 3) === '"""') {
-        inMultiline = false;
-        out += maskStrings ? "   " : '"""';
+      if (ch === "#") {
+        const hashes = countHashes(source, i);
+        if (source.slice(i + hashes, i + hashes + 3) === '"""') {
+          out += maskSlice(source.slice(i, i + hashes + 3));
+          i += hashes + 3;
+          stack.push({ kind: "string", hashes, multiline: true });
+          continue;
+        }
+        if (source[i + hashes] === '"') {
+          out += maskSlice(source.slice(i, i + hashes + 1));
+          i += hashes + 1;
+          stack.push({ kind: "string", hashes, multiline: false });
+          continue;
+        }
+      }
+      if (source.slice(i, i + 3) === '"""') {
+        out += maskSlice('"""');
         i += 3;
-      } else {
-        out += maskStrings && ch !== "\n" ? " " : ch;
-        i += 1;
+        stack.push({ kind: "string", hashes: 0, multiline: true });
+        continue;
       }
-      continue;
-    }
-
-    if (inString) {
-      if (ch === "\\" && next !== undefined) {
-        out += maskStrings ? "  " : ch + next;
-        i += 2;
-      } else if (ch === '"') {
-        inString = false;
-        out += maskStrings ? " " : ch;
+      if (ch === '"') {
+        out += maskChar(ch);
         i += 1;
-      } else {
-        out += maskStrings && ch !== "\n" ? " " : ch;
-        i += 1;
+        stack.push({ kind: "string", hashes: 0, multiline: false });
+        continue;
       }
-      continue;
-    }
-
-    if (ch === "/" && next === "/") {
-      inLineComment = true;
-      out += "  ";
-      i += 2;
-      continue;
-    }
-    if (ch === "/" && next === "*") {
-      blockDepth = 1;
-      out += "  ";
-      i += 2;
-      continue;
-    }
-    if (source.slice(i, i + 3) === '"""') {
-      inMultiline = true;
-      out += maskStrings ? "   " : '"""';
-      i += 3;
-      continue;
-    }
-    if (ch === '"') {
-      inString = true;
-      out += maskStrings ? " " : ch;
+      if (stack.length > 1) {
+        if (ch === "(") {
+          top.parenDepth += 1;
+        } else if (ch === ")") {
+          top.parenDepth -= 1;
+          if (top.parenDepth === 0) {
+            stack.pop();
+          }
+        }
+      }
+      out += ch;
       i += 1;
       continue;
     }
 
-    out += ch;
+    // String literal state (supports raw #...# delimiters, multiline """, and \(...) / \#(...) interpolations)
+    const escPrefix = `\\${"#".repeat(top.hashes)}`;
+    if (source.startsWith(escPrefix, i)) {
+      const afterEsc = i + escPrefix.length;
+      if (source[afterEsc] === "(") {
+        out += maskSlice(escPrefix) + "(";
+        i = afterEsc + 1;
+        stack.push({ kind: "code", parenDepth: 1 });
+        continue;
+      }
+      if (top.hashes === 0 && afterEsc < source.length) {
+        out += maskSlice(source.slice(i, afterEsc + 1));
+        i = afterEsc + 1;
+        continue;
+      }
+    }
+
+    const closeDelim = `${top.multiline ? '"""' : '"'}${"#".repeat(top.hashes)}`;
+    if (source.startsWith(closeDelim, i)) {
+      out += maskSlice(closeDelim);
+      i += closeDelim.length;
+      stack.pop();
+      continue;
+    }
+
+    out += maskChar(ch);
     i += 1;
   }
 
@@ -317,31 +353,36 @@ function nextSetValueSite(txt, from) {
   return { index: implicit, implicit: true };
 }
 
-function findSetValueCalls(txt) {
+function findSetValueCalls(maskedTxt, rawTxt) {
   const calls = [];
   let search = 0;
-  while (search < txt.length) {
-    const site = nextSetValueSite(txt, search);
+  while (search < maskedTxt.length) {
+    const site = nextSetValueSite(maskedTxt, search);
     if (!site) {
       break;
     }
-    const open = txt.indexOf("(", site.index);
+    const open = maskedTxt.indexOf("(", site.index);
     if (open === -1) {
       break;
     }
-    const end = findClosingParen(txt, open);
+    const end = findClosingParen(maskedTxt, open);
     if (end === -1) {
       break;
     }
-    const body = txt.slice(site.index, end);
-    calls.push({ start: site.index, end, body, implicit: site.implicit });
+    calls.push({
+      start: site.index,
+      end,
+      maskedBody: maskedTxt.slice(site.index, end),
+      body: rawTxt.slice(site.index, end),
+      implicit: site.implicit,
+    });
     search = end;
   }
   return calls;
 }
 
 function checkSetValueKvc(call, txt, fileLabel) {
-  if (!/\bforKey(?:Path)?\s*:/.test(call.body)) {
+  if (!/\bforKey(?:Path)?\s*:/.test(call.maskedBody)) {
     return [];
   }
 
@@ -389,8 +430,8 @@ function checkSetValueKvc(call, txt, fileLabel) {
 
 function scanText(txt, fileLabel = "<inline>") {
   const hits = [];
-  const noComments = maskRegion(txt, false);
-  const codeOnly = maskRegion(txt, true);
+  const noComments = maskSwift(txt, false);
+  const codeOnly = maskSwift(txt, true);
 
   for (const rule of HARD_BAN_RULES) {
     const surface = rule.id === "deadAllowlistComment" ? txt : codeOnly;
@@ -402,12 +443,15 @@ function scanText(txt, fileLabel = "<inline>") {
 
   for (const rule of RUNTIME_NAME_RULES) {
     for (const match of collectMatches(noComments, rule.pattern)) {
+      if (codeOnly[match.index] === " ") {
+        continue;
+      }
       const line = lineNumberAtIndex(txt, match.index);
       hits.push({ rule: rule.id, line, text: lineTextAt(txt, line), file: fileLabel });
     }
   }
 
-  for (const call of findSetValueCalls(noComments)) {
+  for (const call of findSetValueCalls(codeOnly, noComments)) {
     hits.push(...checkSetValueKvc(call, txt, fileLabel));
   }
 
@@ -430,7 +474,23 @@ function runSelfTest() {
     button.addTarget(self, action: #selector(cancelTapped), for: .touchUpInside)
     // Selector("setTextColor:") is not used here
     let note = "Selector(\\"setTextColor:\\")"
+    let note2 = "Selector(key)"
+    let text = "setValue(color, forKey: key)"
   `;
+  const badRawStringBeforeSelector = `
+    let quote = #"a"b"#
+    let sel = Selector("test:")
+  `;
+  const badInterpolatedResponds = `let result = "valid: \\(picker.responds(to: sel))"`;
+  const badInterpolatedClass = `let description = "\\(NSClassFromString(className))"`;
+  const badRawInterpolatedClass = `let description = #"\\#(NSClassFromString(className))"#`;
+  const badStringWithUnclosedCall = `
+    let text = "setValue("
+    picker.setValue(color, forKey: "textColor")
+  `;
+  const badRawArgSetValue = `picker.setValue(#"a")b"#, forKey: "textColor")`;
+  const badSpacedResponds = `picker.responds(to : sel)`;
+  const badCommentedResponds = `picker.responds(to /* note */ : sel)`;
   const badQualified = `
     picker.setValue(color, forKey: StaticKeys.textColorKey)
   `;
@@ -455,6 +515,14 @@ function runSelfTest() {
 
   const expectations = [
     [good, 0, "good fixture"],
+    [badRawStringBeforeSelector, "selectorInitializer", "raw string with embedded quote before Selector"],
+    [badInterpolatedResponds, "respondsToSelector", "interpolated responds(to:)"],
+    [badInterpolatedClass, "NSClassFromString", "interpolated NSClassFromString"],
+    [badRawInterpolatedClass, "NSClassFromString", "raw interpolated NSClassFromString"],
+    [badStringWithUnclosedCall, "kvcInlineStringForKey", "string containing setValue( before real call"],
+    [badRawArgSetValue, "kvcInlineStringForKey", "raw string argument containing paren"],
+    [badSpacedResponds, "respondsToSelector", "responds(to : ...) with whitespace"],
+    [badCommentedResponds, "respondsToSelector", "responds(to /* comment */ : ...)"],
     [badQualified, "kvcQualifiedForKey", "qualified static forKey"],
     [badAdjacent, "kvcInlineStringForKey", "inline forKey"],
     [badInterpolation, "selectorInterpolatedString", "selector interpolation"],
