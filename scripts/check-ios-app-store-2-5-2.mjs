@@ -191,6 +191,41 @@ function findClosingParen(txt, openIndex) {
   return -1;
 }
 
+function isEscaped(source, index) {
+  let backslashes = 0;
+  let pos = index - 1;
+  while (pos >= 0 && source[pos] === "\\") {
+    backslashes += 1;
+    pos -= 1;
+  }
+  return backslashes % 2 === 1;
+}
+
+function findUnescapedDelimiter(source, start, delimiter, stopAtNewline = false) {
+  let pos = start;
+  while (pos < source.length) {
+    if (stopAtNewline && source[pos] === "\n") {
+      return -1;
+    }
+    if (source.startsWith(delimiter, pos) && !isEscaped(source, pos)) {
+      return pos;
+    }
+    pos += 1;
+  }
+  return -1;
+}
+
+function canStartBareRegex(emittedOut) {
+  const trimmed = emittedOut.trimEnd();
+  if (trimmed.length === 0) {
+    return true;
+  }
+  if (/\b(?:return|throw|in|where|case|yield)$/.test(trimmed)) {
+    return true;
+  }
+  return !/[\w\])]/.test(trimmed[trimmed.length - 1]);
+}
+
 function countHashes(source, start) {
   let count = 0;
   while (source[start + count] === "#") {
@@ -266,10 +301,28 @@ function maskSwift(source, maskStrings) {
         }
         if (source[i + hashes] === "/") {
           const closeDelim = `/${"#".repeat(hashes)}`;
-          const closeIdx = source.indexOf(closeDelim, i + hashes + 1);
+          const closeIdx = findUnescapedDelimiter(source, i + hashes + 1, closeDelim);
           const endIdx = closeIdx === -1 ? source.length : closeIdx + closeDelim.length;
           out += maskSlice(source.slice(i, endIdx));
           i = endIdx;
+          continue;
+        }
+      }
+      if (
+        ch === "/" &&
+        next !== undefined &&
+        next !== "/" &&
+        next !== "*" &&
+        next !== " " &&
+        next !== "\t" &&
+        next !== "\n" &&
+        next !== "\r" &&
+        canStartBareRegex(out)
+      ) {
+        const closeIdx = findUnescapedDelimiter(source, i + 1, "/", true);
+        if (closeIdx !== -1) {
+          out += maskSlice(source.slice(i, closeIdx + 1));
+          i = closeIdx + 1;
           continue;
         }
       }
@@ -523,7 +576,12 @@ function runSelfTest() {
     let note2 = "Selector(key)"
     let text = "setValue(color, forKey: key)"
     slider.setValue(defaults.float(forKey: "volume"), animated: true)
+    let ratio = a / b / c
+    let tightRatio = a/b/c
   `;
+  const badEscapedExtendedRegex = `let pattern = #/a\\/#"b/#\nlet sel = Selector("test:")`;
+  const badDoubleBackslashExtendedRegex = `let pattern = #/a\\\\/#\nlet sel = Selector("test:")`;
+  const badBareRegex = `let pattern = /"/\nlet sel = Selector("test:")`;
   const badRawEscapedQuote = `let s = #"a\\#"#b"#; let t = Selector("test:")`;
   const badExtendedRegex = `let z = #/"/#; let u = Selector("test:")`;
   const badSelectorDotInit = `let x = Selector.init("test:")`;
@@ -566,6 +624,9 @@ function runSelfTest() {
 
   const expectations = [
     [good, 0, "good fixture"],
+    [badEscapedExtendedRegex, "selectorInitializer", "escaped slash inside extended regex before Selector"],
+    [badDoubleBackslashExtendedRegex, "selectorInitializer", "escaped backslash before closing extended regex"],
+    [badBareRegex, "selectorInitializer", "bare regex containing quote before Selector"],
     [badRawEscapedQuote, "selectorInitializer", "raw string escaped quote before Selector"],
     [badExtendedRegex, "selectorInitializer", "extended regex literal containing quote before Selector"],
     [badSelectorDotInit, "selectorInitializer", "Selector.init explicit initializer"],
