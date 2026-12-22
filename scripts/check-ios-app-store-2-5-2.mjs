@@ -254,7 +254,7 @@ function canStartBareRegex(emittedOut, precededBySpaceOrComment, source, slashIn
     return true;
   }
   if (prev === "!" || prev === "?") {
-    if (/(?:^|[^\w.])try[!?]$/.test(emittedOut)) {
+    if (/(?:^|[\s([{},;:=+\-*%<>^~?:&|!])try[!?]$/.test(emittedOut)) {
       return true;
     }
     if (prev === "!") {
@@ -268,7 +268,7 @@ function canStartBareRegex(emittedOut, precededBySpaceOrComment, source, slashIn
     return false;
   }
   // Only strict Swift reserved keywords (never contextual keywords like `copy`/`unsafe`/`yield`).
-  return /(?:^|[^\w.])(?:return|throw|try|await|if|else|guard|while|switch|case|where|in|do|repeat|as|is|for|catch|defer|default)$/.test(
+  return /(?:^|[\s([{},;:=+\-*%<>^~?:&|!])(?:return|throw|try|await|if|else|guard|while|switch|case|where|in|do|repeat|as|is|for|catch|defer|default)$/.test(
     emittedOut,
   );
 }
@@ -769,6 +769,10 @@ function runSelfTest() {
     ['let ok = try?/"/.wholeMatch(in: text) != nil; let c = NSClassFromString(name)', "bare regex after try?"],
     ['let ok = unsafe /"/.firstMatch(in: text) != nil; let c = NSClassFromString(name)', "bare regex after unsafe keyword"],
     ['let r = /"\\ /; let c = NSClassFromString(name)', "bare regex ending with escaped space"],
+    ['let n = πif/Double(NSClassFromString(name) != nil ? 1 : 2)/2', "Unicode identifier ending with reserved keyword before division"],
+    ['let n = πtry!/Double(NSClassFromString(name) != nil ? 1 : 2)/2', "Unicode identifier ending with try! before division"],
+    ['let n = 🐶in/Double(NSClassFromString(name) != nil ? 1 : 2)/2', "Emoji identifier ending with reserved keyword before division"],
+    ['let n = π!/Double(NSClassFromString(name) != nil ? 1 : 2)/2', "Unicode identifier with postfix bang before division"],
   ];
   for (const [fixture, label] of exactSingleLineFixtures) {
     const hits = scanText(fixture);
