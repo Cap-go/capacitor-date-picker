@@ -55,6 +55,41 @@ class DatePickerTests: XCTestCase {
         XCTAssertEqual(.systemGreen, dynamicLabel.textColor)
     }
 
+    func testStyledPickerReappliesFontColorInItsOwnLayout() {
+        let options = DatePickerOptions()
+        options.style = "wheels"
+        options.fontColor = "#FF5500"
+
+        let view = DatePickerView(options: options)
+        let label = UILabel()
+        label.textColor = .systemGreen
+        view.picker.addSubview(label)
+
+        view.picker.layoutSubviews()
+
+        XCTAssertEqual(UIColor(hex: "#FF5500"), label.textColor)
+    }
+
+    func testStyledPickerReappliesFontColorOnDidMoveToWindow() {
+        let options = DatePickerOptions()
+        options.style = "wheels"
+        options.fontColor = "#FF5500"
+
+        let view = DatePickerView(options: options)
+        let label = UILabel()
+        label.textColor = .systemGreen
+        view.picker.tintColor = .systemBlue
+        view.picker.addSubview(label)
+
+        let window = UIWindow()
+        window.addSubview(view)
+        defer { view.removeFromSuperview() }
+
+        let expectedColor = UIColor(hex: "#FF5500")
+        XCTAssertEqual(expectedColor, view.picker.tintColor)
+        XCTAssertEqual(expectedColor, label.textColor)
+    }
+
     func testMomentStyleDateFormatDoesNotShiftDateOnlyValues() throws {
         let options = DatePickerOptions()
         options.format = "YYYY-MM-DD"

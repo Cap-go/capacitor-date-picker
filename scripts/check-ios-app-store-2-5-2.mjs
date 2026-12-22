@@ -191,9 +191,110 @@ function findClosingParen(txt, openIndex) {
   return -1;
 }
 
+function maskRegion(source, maskStrings) {
+  let out = "";
+  let i = 0;
+  let blockDepth = 0;
+  let inLineComment = false;
+  let inMultiline = false;
+  let inString = false;
+
+  while (i < source.length) {
+    const ch = source[i];
+    const next = source[i + 1];
+
+    if (inLineComment) {
+      out += ch === "\n" ? "\n" : " ";
+      if (ch === "\n") inLineComment = false;
+      i += 1;
+      continue;
+    }
+
+    if (blockDepth > 0) {
+      if (ch === "/" && next === "*") {
+        blockDepth += 1;
+        out += "  ";
+        i += 2;
+      } else if (ch === "*" && next === "/") {
+        blockDepth -= 1;
+        out += "  ";
+        i += 2;
+      } else {
+        out += ch === "\n" ? "\n" : " ";
+        i += 1;
+      }
+      continue;
+    }
+
+    if (inMultiline) {
+      if (ch === "\\" && next !== undefined) {
+        out += maskStrings ? (ch === "\n" ? "\n" : " ") + (next === "\n" ? "\n" : " ") : ch + next;
+        i += 2;
+      } else if (source.slice(i, i + 3) === '"""') {
+        inMultiline = false;
+        out += maskStrings ? "   " : '"""';
+        i += 3;
+      } else {
+        out += maskStrings && ch !== "\n" ? " " : ch;
+        i += 1;
+      }
+      continue;
+    }
+
+    if (inString) {
+      if (ch === "\\" && next !== undefined) {
+        out += maskStrings ? "  " : ch + next;
+        i += 2;
+      } else if (ch === '"') {
+        inString = false;
+        out += maskStrings ? " " : ch;
+        i += 1;
+      } else {
+        out += maskStrings && ch !== "\n" ? " " : ch;
+        i += 1;
+      }
+      continue;
+    }
+
+    if (ch === "/" && next === "/") {
+      inLineComment = true;
+      out += "  ";
+      i += 2;
+      continue;
+    }
+    if (ch === "/" && next === "*") {
+      blockDepth = 1;
+      out += "  ";
+      i += 2;
+      continue;
+    }
+    if (source.slice(i, i + 3) === '"""') {
+      inMultiline = true;
+      out += maskStrings ? "   " : '"""';
+      i += 3;
+      continue;
+    }
+    if (ch === '"') {
+      inString = true;
+      out += maskStrings ? " " : ch;
+      i += 1;
+      continue;
+    }
+
+    out += ch;
+    i += 1;
+  }
+
+  return out;
+}
+
 function nextSetValueSite(txt, from) {
-  const dot = txt.indexOf(".setValue(", from);
-  const word = /\bsetValue\(/g;
+  const dotRe = /\.setValue\s*\(/g;
+  dotRe.lastIndex = from;
+  const dotMatch = dotRe.exec(txt);
+  const dot = dotMatch ? dotMatch.index : -1;
+
+  const word = /\bsetValue\s*\(/g;
   word.lastIndex = from;
   let implicit = -1;
   let match = word.exec(txt);
@@ -288,22 +389,25 @@ function checkSetValueKvc(call, txt, fileLabel) {
 
 function scanText(txt, fileLabel = "<inline>") {
   const hits = [];
+  const noComments = maskRegion(txt, false);
+  const codeOnly = maskRegion(txt, true);
 
   for (const rule of HARD_BAN_RULES) {
-    for (const match of collectMatches(txt, rule.pattern)) {
+    const surface = rule.id === "deadAllowlistComment" ? txt : codeOnly;
+    for (const match of collectMatches(surface, rule.pattern)) {
       const line = lineNumberAtIndex(txt, match.index);
       hits.push({ rule: rule.id, line, text: lineTextAt(txt, line), file: fileLabel });
     }
   }
 
   for (const rule of RUNTIME_NAME_RULES) {
-    for (const match of collectMatches(txt, rule.pattern)) {
+    for (const match of collectMatches(noComments, rule.pattern)) {
       const line = lineNumberAtIndex(txt, match.index);
       hits.push({ rule: rule.id, line, text: lineTextAt(txt, line), file: fileLabel });
     }
   }
 
-  for (const call of findSetValueCalls(txt)) {
+  for (const call of findSetValueCalls(noComments)) {
     hits.push(...checkSetValueKvc(call, txt, fileLabel));
   }
 
@@ -324,6 +428,8 @@ function runSelfTest() {
     picker.tintColor = color
     label.textColor = color
     button.addTarget(self, action: #selector(cancelTapped), for: .touchUpInside)
+    // Selector("setTextColor:") is not used here
+    let note = "Selector(\\"setTextColor:\\")"
   `;
   const badQualified = `
     picker.setValue(color, forKey: StaticKeys.textColorKey)
@@ -343,6 +449,9 @@ function runSelfTest() {
   const badComputedSubscriptKey = `picker.setValue(color, forKey: keys[0])`;
   const badComputedTernaryKey = `picker.setValue(color, forKey: flag ? "textColor" : "tintColor")`;
   const badForKeyPath = `picker.setValue(color, forKeyPath: "text.color")`;
+  const badSpacedDotForKey = `picker.setValue (color, forKey: "textColor")`;
+  const badSpacedDotForKeyPath = `picker.setValue (color, forKeyPath: "text.color")`;
+  const badSpacedImplicitForKey = `setValue (color, forKey: "textColor")`;
 
   const expectations = [
     [good, 0, "good fixture"],
@@ -360,6 +469,9 @@ function runSelfTest() {
     [badComputedSubscriptKey, "kvcForKey", "computed subscript forKey"],
     [badComputedTernaryKey, "kvcForKey", "computed ternary forKey"],
     [badForKeyPath, "kvcForKey", "forKeyPath call"],
+    [badSpacedDotForKey, "kvcInlineStringForKey", "spaced dot setValue forKey"],
+    [badSpacedDotForKeyPath, "kvcForKey", "spaced dot setValue forKeyPath"],
+    [badSpacedImplicitForKey, "kvcInlineStringForKey", "spaced implicit setValue forKey"],
   ];
 
   for (const [fixture, expect, label] of expectations) {
