@@ -2,15 +2,14 @@
 /**
  * App Store Guideline 2.5.2 guard for iOS plugin sources.
  *
- * Blocks runtime-built selectors/class names and unobfuscated dynamic dispatch.
- * Allows documented private API usage when keyed by compile-time static constants
- * and marked with `// appstore-2.5.2-allow: <reason>` on the call site.
+ * Blocks dynamic dispatch, Selector(...) / responds(to:) probing, KVC setValue(..., forKey:),
+ * and leftover allowlist comments so iOS plugin sources use pure public APIs only.
  *
  * Usage:
  *   node scripts/check-ios-app-store-2-5-2.mjs
  *   node scripts/check-ios-app-store-2-5-2.mjs --self-test
  *
- * Self-test fixtures cover implicit-self KVC, paren-in-string boundaries, and runtime keys.
+ * Self-test fixtures cover implicit-self KVC, paren-in-string boundaries, Selector/responds(to:), and runtime keys.
  */
 
 import fs from "node:fs";
@@ -30,8 +29,6 @@ const SKIP_DIRS = new Set([
   "example-app",
 ]);
 
-const ALLOW_TAG = "appstore-2.5.2-allow:";
-
 /** @type {{ id: string, pattern: RegExp }[]} */
 const HARD_BAN_RULES = [
   { id: "NSSelectorFromString", pattern: /\bNSSelectorFromString\s*\(/g },
@@ -40,6 +37,9 @@ const HARD_BAN_RULES = [
   { id: "methodSwizzling", pattern: /swizzl/gi },
   { id: "dlopen", pattern: /\bdlopen\s*\(/g },
   { id: "dlsym", pattern: /\bdlsym\s*\(/g },
+  { id: "selectorInitializer", pattern: /\bSelector\s*\(/g },
+  { id: "respondsToSelector", pattern: /\bresponds\s*\(\s*to:/g },
+  { id: "deadAllowlistComment", pattern: /appstore-2\.5\.2-allow:/g },
 ];
 
 /** @type {{ id: string, pattern: RegExp }[]} */
@@ -101,17 +101,6 @@ function lineNumberAtIndex(text, index) {
 function lineTextAt(text, lineNumber) {
   const lines = text.split(/\r?\n/);
   return (lines[lineNumber - 1] ?? "").trim();
-}
-
-function hasAllowComment(lines, lineNumber) {
-  const index = lineNumber - 1;
-  for (let offset = 0; offset <= 1; offset++) {
-    const line = lines[index - offset];
-    if (line?.includes(ALLOW_TAG)) {
-      return true;
-    }
-  }
-  return false;
 }
 
 function collectMatches(txt, pattern) {
@@ -250,16 +239,15 @@ function findSetValueCalls(txt) {
   return calls;
 }
 
-function checkSetValueKvc(call, lines, txt, fileLabel) {
+function checkSetValueKvc(call, txt, fileLabel) {
   if (!/forKey:/.test(call.body)) {
     return [];
   }
 
   const line = lineNumberAtIndex(txt, call.start);
   const hits = [];
-  const allowed = hasAllowComment(lines, line);
 
-  if (INLINE_FOR_KEY.test(call.body) && !allowed) {
+  if (INLINE_FOR_KEY.test(call.body)) {
     hits.push({
       rule: "kvcInlineStringForKey",
       line,
@@ -277,9 +265,9 @@ function checkSetValueKvc(call, lines, txt, fileLabel) {
     });
   }
 
-  if (QUALIFIED_FOR_KEY.test(call.body) && !allowed) {
+  if (QUALIFIED_FOR_KEY.test(call.body)) {
     hits.push({
-      rule: "kvcQualifiedForKeyMissingAllow",
+      rule: "kvcQualifiedForKey",
       line,
       text: lineTextAt(txt, line),
       file: fileLabel,
@@ -290,7 +278,6 @@ function checkSetValueKvc(call, lines, txt, fileLabel) {
 }
 
 function scanText(txt, fileLabel = "<inline>") {
-  const lines = txt.split(/\r?\n/);
   const hits = [];
 
   for (const rule of HARD_BAN_RULES) {
@@ -308,7 +295,7 @@ function scanText(txt, fileLabel = "<inline>") {
   }
 
   for (const call of findSetValueCalls(txt)) {
-    hits.push(...checkSetValueKvc(call, lines, txt, fileLabel));
+    hits.push(...checkSetValueKvc(call, txt, fileLabel));
   }
 
   return hits;
@@ -325,30 +312,37 @@ function scanFile(filePath) {
 
 function runSelfTest() {
   const good = `
-    // appstore-2.5.2-allow: test fixture
+    picker.tintColor = color
+    label.textColor = color
+    button.addTarget(self, action: #selector(cancelTapped), for: .touchUpInside)
+  `;
+  const badQualified = `
     picker.setValue(color, forKey: StaticKeys.textColorKey)
-    // appstore-2.5.2-allow: test fixture
-    picker.setValue(a, forKey: StaticKeys.other)
   `;
   const badAdjacent = `
-    // appstore-2.5.2-allow: first call only
-    picker.setValue(a, forKey: StaticKeys.other)
     picker.setValue(b, forKey: "textColor")
   `;
   const badInterpolation = `Selector("set\\(name):")`;
   const badImplicit = `setValue(color, forKey: "textColor")`;
   const badParenInString = `picker.setValue(")", forKey: "textColor")`;
   const badRuntimeKey = `let key = "text" + "Color"; picker.setValue(color, forKey: key)`;
+  const badUnqualifiedKey = `picker.setValue(color, forKey: key)`;
   const badSelectorId = `Selector(key)`;
+  const badSelectorLiteral = `Selector("setTextColor:")`;
+  const badRespondsTo = `picker.responds(to: sel)`;
 
   const expectations = [
     [good, 0, "good fixture"],
-    [badAdjacent, "kvcInlineStringForKey", "adjacent inline forKey"],
+    [badQualified, "kvcQualifiedForKey", "qualified static forKey"],
+    [badAdjacent, "kvcInlineStringForKey", "inline forKey"],
     [badInterpolation, "selectorInterpolatedString", "selector interpolation"],
     [badImplicit, "kvcInlineStringForKey", "implicit self setValue"],
     [badParenInString, "kvcInlineStringForKey", "paren inside string literal"],
     [badRuntimeKey, "stringConcatKeyAssignment", "runtime key concat"],
+    [badUnqualifiedKey, "kvcUnqualifiedIdentifierForKey", "unqualified forKey identifier"],
     [badSelectorId, "selectorIdentifierArgument", "selector identifier"],
+    [badSelectorLiteral, "selectorInitializer", "selector initializer"],
+    [badRespondsTo, "respondsToSelector", "responds(to:) check"],
   ];
 
   for (const [fixture, expect, label] of expectations) {
@@ -366,12 +360,16 @@ function runSelfTest() {
     }
   }
 
-  const badUnqualifiedAllowed = `
-    // appstore-2.5.2-allow: should not waive unqualified key
-    picker.setValue(color, forKey: key)
+  const badAllowlistComment = `
+    // appstore-2.5.2-allow: should not waive KVC
+    picker.setValue(color, forKey: StaticKeys.textColorKey)
   `;
-  if (!scanText(badUnqualifiedAllowed).some((h) => h.rule === "kvcUnqualifiedIdentifierForKey")) {
-    console.error("[ios-2.5.2] self-test FAIL: unqualified forKey identifier");
+  const allowHits = scanText(badAllowlistComment);
+  if (
+    !allowHits.some((h) => h.rule === "kvcQualifiedForKey") ||
+    !allowHits.some((h) => h.rule === "deadAllowlistComment")
+  ) {
+    console.error("[ios-2.5.2] self-test FAIL: allowlist comment should not waive KVC");
     process.exit(1);
   }
 
