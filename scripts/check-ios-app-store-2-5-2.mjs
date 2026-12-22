@@ -37,7 +37,7 @@ const HARD_BAN_RULES = [
   { id: "methodSwizzling", pattern: /swizzl/gi },
   { id: "dlopen", pattern: /\bdlopen\s*\(/g },
   { id: "dlsym", pattern: /\bdlsym\s*\(/g },
-  { id: "selectorInitializer", pattern: /\bSelector\s*\(/g },
+  { id: "selectorInitializer", pattern: /\bSelector\s*(?:\.\s*init)?\s*\(/g },
   { id: "respondsToSelector", pattern: /\bresponds\s*\(\s*to\s*:/g },
   { id: "deadAllowlistComment", pattern: /appstore-2\.5\.2-allow:/g },
 ];
@@ -45,14 +45,14 @@ const HARD_BAN_RULES = [
 /** @type {{ id: string, pattern: RegExp }[]} */
 const RUNTIME_NAME_RULES = [
   { id: "forKeyConcatenation", pattern: /forKey:\s*"[^"]*"\s*\+/g },
-  { id: "selectorConcatenation", pattern: /Selector\s*\(\s*[^)]*\+/g },
+  { id: "selectorConcatenation", pattern: /Selector\s*(?:\.\s*init)?\s*\(\s*[^)]*\+/g },
   {
     id: "forKeyInterpolatedString",
     pattern: /forKey:\s*"[^"]*\\\([^"]*"/g,
   },
   {
     id: "selectorInterpolatedString",
-    pattern: /Selector\s*\(\s*"[^"]*\\\([^"]*"\s*\)/g,
+    pattern: /Selector\s*(?:\.\s*init)?\s*\(\s*"[^"]*\\\([^"]*"\s*\)/g,
   },
   {
     id: "stringConcatKeyAssignment",
@@ -60,7 +60,7 @@ const RUNTIME_NAME_RULES = [
   },
   {
     id: "selectorIdentifierArgument",
-    pattern: /Selector\s*\(\s*[a-z_][a-zA-Z0-9_]*\s*\)/g,
+    pattern: /Selector\s*(?:\.\s*init)?\s*\(\s*[a-z_][a-zA-Z0-9_]*\s*\)/g,
   },
 ];
 
@@ -264,6 +264,14 @@ function maskSwift(source, maskStrings) {
           stack.push({ kind: "string", hashes, multiline: false });
           continue;
         }
+        if (source[i + hashes] === "/") {
+          const closeDelim = `/${"#".repeat(hashes)}`;
+          const closeIdx = source.indexOf(closeDelim, i + hashes + 1);
+          const endIdx = closeIdx === -1 ? source.length : closeIdx + closeDelim.length;
+          out += maskSlice(source.slice(i, endIdx));
+          i = endIdx;
+          continue;
+        }
       }
       if (source.slice(i, i + 3) === '"""') {
         out += maskSlice('"""');
@@ -302,7 +310,7 @@ function maskSwift(source, maskStrings) {
         stack.push({ kind: "code", parenDepth: 1 });
         continue;
       }
-      if (top.hashes === 0 && afterEsc < source.length) {
+      if (afterEsc < source.length) {
         out += maskSlice(source.slice(i, afterEsc + 1));
         i = afterEsc + 1;
         continue;
@@ -376,20 +384,58 @@ function findSetValueCalls(maskedTxt, rawTxt) {
       body: rawTxt.slice(site.index, end),
       implicit: site.implicit,
     });
-    search = end;
+    // Advance past only the opening "(" so nested setValue calls are scanned independently.
+    search = open + 1;
   }
   return calls;
 }
 
+function findTopLevelKvcArg(maskedBody, rawBody) {
+  const open = maskedBody.indexOf("(");
+  if (open === -1) {
+    return null;
+  }
+
+  let paren = 1;
+  let bracket = 0;
+  let brace = 0;
+  let argStart = open + 1;
+
+  for (let i = open + 1; i < maskedBody.length; i += 1) {
+    const ch = maskedBody[i];
+    if (ch === "(") paren += 1;
+    else if (ch === ")") paren -= 1;
+    else if (ch === "[") bracket += 1;
+    else if (ch === "]") bracket -= 1;
+    else if (ch === "{") brace += 1;
+    else if (ch === "}") brace -= 1;
+
+    const atArgEnd =
+      (ch === "," && paren === 1 && bracket === 0 && brace === 0) ||
+      (ch === ")" && paren === 0 && bracket === 0 && brace === 0);
+    if (atArgEnd) {
+      const maskedArg = maskedBody.slice(argStart, i);
+      if (/^\s*forKey(?:Path)?\s*:/.test(maskedArg)) {
+        // Keep trailing delimiter ("," or ")") so UNQUALIFIED_FOR_KEY matches verbatim.
+        return rawBody.slice(argStart, i + 1);
+      }
+      argStart = i + 1;
+    }
+  }
+
+  return null;
+}
+
 function checkSetValueKvc(call, txt, fileLabel) {
-  if (!/\bforKey(?:Path)?\s*:/.test(call.maskedBody)) {
+  const kvcArg = findTopLevelKvcArg(call.maskedBody, call.body);
+  if (!kvcArg) {
     return [];
   }
 
   const line = lineNumberAtIndex(txt, call.start);
   const hits = [];
 
-  if (INLINE_FOR_KEY.test(call.body)) {
+  if (INLINE_FOR_KEY.test(kvcArg)) {
     hits.push({
       rule: "kvcInlineStringForKey",
       line,
@@ -398,7 +444,7 @@ function checkSetValueKvc(call, txt, fileLabel) {
     });
   }
 
-  if (UNQUALIFIED_FOR_KEY.test(call.body)) {
+  if (UNQUALIFIED_FOR_KEY.test(kvcArg)) {
     hits.push({
       rule: "kvcUnqualifiedIdentifierForKey",
       line,
@@ -407,7 +453,7 @@ function checkSetValueKvc(call, txt, fileLabel) {
     });
   }
 
-  if (QUALIFIED_FOR_KEY.test(call.body)) {
+  if (QUALIFIED_FOR_KEY.test(kvcArg)) {
     hits.push({
       rule: "kvcQualifiedForKey",
       line,
@@ -476,7 +522,12 @@ function runSelfTest() {
     let note = "Selector(\\"setTextColor:\\")"
     let note2 = "Selector(key)"
     let text = "setValue(color, forKey: key)"
+    slider.setValue(defaults.float(forKey: "volume"), animated: true)
   `;
+  const badRawEscapedQuote = `let s = #"a\\#"#b"#; let t = Selector("test:")`;
+  const badExtendedRegex = `let z = #/"/#; let u = Selector("test:")`;
+  const badSelectorDotInit = `let x = Selector.init("test:")`;
+  const badNestedSetValue = `outer.setValue(inner.setValue(color, forKey: "textColor"), animated: true)`;
   const badRawStringBeforeSelector = `
     let quote = #"a"b"#
     let sel = Selector("test:")
@@ -515,6 +566,10 @@ function runSelfTest() {
 
   const expectations = [
     [good, 0, "good fixture"],
+    [badRawEscapedQuote, "selectorInitializer", "raw string escaped quote before Selector"],
+    [badExtendedRegex, "selectorInitializer", "extended regex literal containing quote before Selector"],
+    [badSelectorDotInit, "selectorInitializer", "Selector.init explicit initializer"],
+    [badNestedSetValue, "kvcInlineStringForKey", "nested setValue with forKey"],
     [badRawStringBeforeSelector, "selectorInitializer", "raw string with embedded quote before Selector"],
     [badInterpolatedResponds, "respondsToSelector", "interpolated responds(to:)"],
     [badInterpolatedClass, "NSClassFromString", "interpolated NSClassFromString"],
