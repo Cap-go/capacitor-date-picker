@@ -215,19 +215,62 @@ function findUnescapedDelimiter(source, start, delimiter, stopAtNewline = false)
   return -1;
 }
 
-function canStartBareRegex(emittedOut) {
-  if (/(?:^|\r?\n)[ \t]*$/.test(emittedOut)) {
+function findBareRegexClose(source, start) {
+  let pos = start;
+  while (pos < source.length) {
+    const ch = source[pos];
+    if (ch === "\n" || ch === "\r") {
+      return -1;
+    }
+    if (ch === "\\") {
+      if (pos + 1 >= source.length || source[pos + 1] === "\n" || source[pos + 1] === "\r") {
+        return -1;
+      }
+      pos += 2;
+      continue;
+    }
+    if (ch === "/") {
+      const prevCh = source[pos - 1];
+      const prevIsUnescapedSpace =
+        (prevCh === " " || prevCh === "\t") && !isEscaped(source, pos - 1);
+      return prevIsUnescapedSpace ? -1 : pos;
+    }
+    pos += 1;
+  }
+  return -1;
+}
+
+function canStartBareRegex(emittedOut, precededBySpaceOrComment, source, slashIndex) {
+  // Per Swift SE-0354, `/` followed by non-whitespace at start-of-input or after
+  // whitespace/comments cannot be infix division; it starts a bare regex or prefix op.
+  if (precededBySpaceOrComment) {
     return true;
   }
-  const trimmed = emittedOut.trimEnd();
-  if (
-    /(?:^|[^\w.])(?:return|throw|try|await|if|else|guard|while|switch|case|where|in|yield|do|repeat|as|is|any|some|consume|borrowing|sending|copy|unsafe|each|for|catch|defer|default)$/.test(
-      trimmed,
-    )
-  ) {
+  if (emittedOut.length === 0) {
     return true;
   }
-  return !/[\w\])`]/.test(trimmed[trimmed.length - 1]);
+  const prev = emittedOut[emittedOut.length - 1];
+  if ("([{,;:".includes(prev)) {
+    return true;
+  }
+  if (prev === "!" || prev === "?") {
+    if (/(?:^|[^\w.])try[!?]$/.test(emittedOut)) {
+      return true;
+    }
+    if (prev === "!") {
+      const beforeBangs = source.slice(0, slashIndex).replace(/!+$/, "");
+      return (
+        beforeBangs.length === 0 ||
+        beforeBangs.endsWith("*/") ||
+        /[\s([{,;:=+\-*%<>^~?:&|]$/.test(beforeBangs)
+      );
+    }
+    return false;
+  }
+  // Only strict Swift reserved keywords (never contextual keywords like `copy`/`unsafe`/`yield`).
+  return /(?:^|[^\w.])(?:return|throw|try|await|if|else|guard|while|switch|case|where|in|do|repeat|as|is|for|catch|defer|default)$/.test(
+    emittedOut,
+  );
 }
 
 function countHashes(source, start) {
@@ -263,6 +306,7 @@ function readBlockCommentMasked(source, start) {
 function maskSwift(source, maskStrings) {
   let out = "";
   let i = 0;
+  let lastTokenWasSpaceOrComment = true;
   /** @type {Array<{kind: "code", parenDepth: number} | {kind: "string", hashes: number, multiline: boolean}>} */
   const stack = [{ kind: "code", parenDepth: 0 }];
 
@@ -281,12 +325,14 @@ function maskSwift(source, maskStrings) {
           out += " ";
           i += 1;
         }
+        lastTokenWasSpaceOrComment = true;
         continue;
       }
       if (ch === "/" && next === "*") {
         const block = readBlockCommentMasked(source, i);
         out += block.out;
         i = block.next;
+        lastTokenWasSpaceOrComment = true;
         continue;
       }
       if (ch === "#") {
@@ -295,12 +341,14 @@ function maskSwift(source, maskStrings) {
           out += maskSlice(source.slice(i, i + hashes + 3));
           i += hashes + 3;
           stack.push({ kind: "string", hashes, multiline: true });
+          lastTokenWasSpaceOrComment = false;
           continue;
         }
         if (source[i + hashes] === '"') {
           out += maskSlice(source.slice(i, i + hashes + 1));
           i += hashes + 1;
           stack.push({ kind: "string", hashes, multiline: false });
+          lastTokenWasSpaceOrComment = false;
           continue;
         }
         if (source[i + hashes] === "/") {
@@ -309,6 +357,7 @@ function maskSwift(source, maskStrings) {
           const endIdx = closeIdx === -1 ? source.length : closeIdx + closeDelim.length;
           out += maskSlice(source.slice(i, endIdx));
           i = endIdx;
+          lastTokenWasSpaceOrComment = false;
           continue;
         }
       }
@@ -321,12 +370,13 @@ function maskSwift(source, maskStrings) {
         next !== "\t" &&
         next !== "\n" &&
         next !== "\r" &&
-        canStartBareRegex(out)
+        canStartBareRegex(out, lastTokenWasSpaceOrComment, source, i)
       ) {
-        const closeIdx = findUnescapedDelimiter(source, i + 1, "/", true);
+        const closeIdx = findBareRegexClose(source, i + 1);
         if (closeIdx !== -1) {
           out += maskSlice(source.slice(i, closeIdx + 1));
           i = closeIdx + 1;
+          lastTokenWasSpaceOrComment = false;
           continue;
         }
       }
@@ -334,12 +384,14 @@ function maskSwift(source, maskStrings) {
         out += maskSlice('"""');
         i += 3;
         stack.push({ kind: "string", hashes: 0, multiline: true });
+        lastTokenWasSpaceOrComment = false;
         continue;
       }
       if (ch === '"') {
         out += maskChar(ch);
         i += 1;
         stack.push({ kind: "string", hashes: 0, multiline: false });
+        lastTokenWasSpaceOrComment = false;
         continue;
       }
       if (stack.length > 1) {
@@ -353,6 +405,7 @@ function maskSwift(source, maskStrings) {
         }
       }
       out += ch;
+      lastTokenWasSpaceOrComment = /\s/.test(ch);
       i += 1;
       continue;
     }
@@ -365,6 +418,7 @@ function maskSwift(source, maskStrings) {
         out += maskSlice(escPrefix) + "(";
         i = afterEsc + 1;
         stack.push({ kind: "code", parenDepth: 1 });
+        lastTokenWasSpaceOrComment = false;
         continue;
       }
       if (afterEsc < source.length) {
@@ -379,6 +433,7 @@ function maskSwift(source, maskStrings) {
       out += maskSlice(closeDelim);
       i += closeDelim.length;
       stack.pop();
+      lastTokenWasSpaceOrComment = false;
       continue;
     }
 
@@ -583,6 +638,7 @@ function runSelfTest() {
     let ratio = a / b / c
     let tightRatio = a/b/c
     let propRatio = obj.in/2/3
+    let prefixPath = /User.name // NSClassFromString(name)
   `;
   const badConditionalTryBareRegex = `if try /"/.wholeMatch(in: text) != nil { let c = NSClassFromString(className) }`;
   const badIfBareRegex = `if /"/.firstMatch(in: text) != nil { let c = NSClassFromString(className) }`;
@@ -680,6 +736,46 @@ function runSelfTest() {
     }
     if (!hits.some((h) => h.rule === expect)) {
       console.error(`[ios-2.5.2] self-test FAIL: expected ${expect} for ${label}`);
+      process.exit(1);
+    }
+  }
+
+  const copyDivisionFixture = [
+    "let copy = 12",
+    "let ratio = copy/2 // NSClassFromString(name)",
+    'let n = copy/(NSClassFromString("NSObject") == nil ? 1 : 2)/3',
+  ].join("\n");
+  const copyHits = scanText(copyDivisionFixture);
+  if (
+    copyHits.length !== 1 ||
+    copyHits[0].rule !== "NSClassFromString" ||
+    copyHits[0].line !== 3
+  ) {
+    console.error(
+      `[ios-2.5.2] self-test FAIL: copy division fixture expected only line 3 NSClassFromString, got ${JSON.stringify(copyHits)}`,
+    );
+    process.exit(1);
+  }
+
+  const exactSingleLineFixtures = [
+    ['let n = numerator!/Double(NSClassFromString(name) != nil ? 1 : 2)/denominator', "postfix force-unwrap division"],
+    ['let n = a!!/Double(NSClassFromString(name) != nil ? 1 : 2)/b', "double force-unwrap division"],
+    ['let n = (a + b)!/Double(NSClassFromString(name) != nil ? 1 : 2)/c', "grouped force-unwrap division"],
+    ['let n = a/Double(NSClassFromString(name) != nil ? 1 : 2)/b', "tight arithmetic division"],
+    ['let p = "dir"/(NSClassFromString(name) != nil ? "a" : "b")/"file"', "string-operand custom slash"],
+    ['let ok = !/"/.isEmpty; let c = NSClassFromString(name)', "bare regex after prefix bang"],
+    ['let ok = !!/"/.isEmpty; let c = NSClassFromString(name)', "bare regex after double prefix bang"],
+    ['let ok = try!/"/.wholeMatch(in: text) != nil; let c = NSClassFromString(name)', "bare regex after try!"],
+    ['let ok = try?/"/.wholeMatch(in: text) != nil; let c = NSClassFromString(name)', "bare regex after try?"],
+    ['let ok = unsafe /"/.firstMatch(in: text) != nil; let c = NSClassFromString(name)', "bare regex after unsafe keyword"],
+    ['let r = /"\\ /; let c = NSClassFromString(name)', "bare regex ending with escaped space"],
+  ];
+  for (const [fixture, label] of exactSingleLineFixtures) {
+    const hits = scanText(fixture);
+    if (hits.length !== 1 || hits[0].rule !== "NSClassFromString" || hits[0].line !== 1) {
+      console.error(
+        `[ios-2.5.2] self-test FAIL: ${label} expected single line-1 NSClassFromString, got ${JSON.stringify(hits)}`,
+      );
       process.exit(1);
     }
   }
