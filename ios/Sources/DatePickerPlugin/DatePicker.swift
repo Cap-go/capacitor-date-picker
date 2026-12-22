@@ -2,7 +2,7 @@ import Foundation
 import UIKit
 
 final class DatePickerView: UIView {
-    let picker = UIDatePicker()
+    let picker: UIDatePicker = StyledDatePicker()
 
     var onDone: ((Date) -> Void)?
     var onCancel: (() -> Void)?
@@ -16,6 +16,8 @@ final class DatePickerView: UIView {
     let blur = UIVisualEffectView(effect: nil)
     let blurEffect = UIBlurEffect(style: .dark)
     var isDismissing = false
+    private var pickerFontColor: UIColor?
+
     init(options: DatePickerOptions) {
         self.options = options
         super.init(frame: .zero)
@@ -25,6 +27,13 @@ final class DatePickerView: UIView {
     @available(*, unavailable)
     required init?(coder: NSCoder) {
         return nil
+    }
+
+    override func layoutSubviews() {
+        super.layoutSubviews()
+        if let pickerFontColor {
+            DatePickerTheming.applyFontColor(pickerFontColor, to: picker)
+        }
     }
 
     override func accessibilityPerformEscape() -> Bool {
@@ -154,8 +163,10 @@ final class DatePickerView: UIView {
         let style: UIUserInterfaceStyle = followsSystem ? .unspecified : (dark ? .dark : .light)
         overrideUserInterfaceStyle = style
         picker.overrideUserInterfaceStyle = style
-        if let fontColor = UIColor(hex: options.fontColor) {
-            applyPickerTextColorIfSupported(fontColor)
+        pickerFontColor = UIColor(hex: options.fontColor)
+        (picker as? StyledDatePicker)?.fontColorOverride = pickerFontColor
+        if let pickerFontColor {
+            DatePickerTheming.applyFontColor(pickerFontColor, to: picker)
         }
 
         panel.backgroundColor = panelBackground
@@ -172,7 +183,8 @@ final class DatePickerView: UIView {
             if #available(iOS 17.4, *) {
                 picker.datePickerMode = .yearAndMonth
             } else {
-                picker.datePickerMode = UIDatePicker.Mode(rawValue: 4269) ?? .date
+                // Public UIDatePicker.Mode.yearAndMonth requires iOS 17.4+; avoid undocumented rawValue 4269.
+                picker.datePickerMode = .date
             }
             return
         }
@@ -262,19 +274,20 @@ final class DatePickerView: UIView {
     }
 }
 
-private extension DatePickerView {
-    func applyPickerTextColorIfSupported(_ color: UIColor) {
-        if picker.responds(to: UIDatePickerPrivateThemeAPI.setTextColorSelector) {
-            // appstore-2.5.2-allow: UIDatePicker private textColor KVC preserves wheel label color; static key constant
-            picker.setValue(color, forKey: UIDatePickerPrivateThemeAPI.textColorKey)
-            return
-        }
-        picker.tintColor = color
-    }
-}
+private final class StyledDatePicker: UIDatePicker {
+    var fontColorOverride: UIColor?
 
-private enum UIDatePickerPrivateThemeAPI {
-    static let textColorKey = "textColor"
-    // appstore-2.5.2-allow: compile-time Selector for private setter responds(to:) check
-    static let setTextColorSelector = Selector("setTextColor:")
+    override func layoutSubviews() {
+        super.layoutSubviews()
+        if let fontColorOverride {
+            DatePickerTheming.applyLabelTextColor(fontColorOverride, in: self)
+        }
+    }
+
+    override func didMoveToWindow() {
+        super.didMoveToWindow()
+        if window != nil, let fontColorOverride {
+            DatePickerTheming.applyFontColor(fontColorOverride, to: self)
+        }
+    }
 }

@@ -19,7 +19,7 @@ export interface DatePickerBaseOptions {
   locale?: string;
 
   /**
-   * Picker mode.
+   * Picker mode. On iOS, `yearAndMonth` requires iOS 17.4+ (public `UIDatePicker.Mode.yearAndMonth`) and falls back to `date` on older iOS versions to avoid undocumented UIKit raw values.
    *
    * @default "dateAndTime"
    */
@@ -86,8 +86,7 @@ export interface DatePickerIosOptions extends DatePickerBaseOptions {
   titleBgColor?: string;
   bgColor?: string;
   /**
-   * Picker text color on iOS. Uses private `textColor` KVC when supported; otherwise
-   * falls back to `tintColor` (accent only, not guaranteed wheel label text).
+   * Picker text color on iOS (applied via `UIDatePicker.tintColor` and `UILabel.textColor` in the picker view hierarchy).
    */
   fontColor?: string;
   buttonBgColor?: string;
