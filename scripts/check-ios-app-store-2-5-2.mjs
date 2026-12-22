@@ -240,7 +240,7 @@ function findSetValueCalls(txt) {
 }
 
 function checkSetValueKvc(call, txt, fileLabel) {
-  if (!/forKey:/.test(call.body)) {
+  if (!/\bforKey(?:Path)?\s*:/.test(call.body)) {
     return [];
   }
 
@@ -268,6 +268,15 @@ function checkSetValueKvc(call, txt, fileLabel) {
   if (QUALIFIED_FOR_KEY.test(call.body)) {
     hits.push({
       rule: "kvcQualifiedForKey",
+      line,
+      text: lineTextAt(txt, line),
+      file: fileLabel,
+    });
+  }
+
+  if (hits.length === 0) {
+    hits.push({
+      rule: "kvcForKey",
       line,
       text: lineTextAt(txt, line),
       file: fileLabel,
@@ -330,6 +339,10 @@ function runSelfTest() {
   const badSelectorId = `Selector(key)`;
   const badSelectorLiteral = `Selector("setTextColor:")`;
   const badRespondsTo = `picker.responds(to: sel)`;
+  const badComputedCallKey = `picker.setValue(color, forKey: makeKey())`;
+  const badComputedSubscriptKey = `picker.setValue(color, forKey: keys[0])`;
+  const badComputedTernaryKey = `picker.setValue(color, forKey: flag ? "textColor" : "tintColor")`;
+  const badForKeyPath = `picker.setValue(color, forKeyPath: "text.color")`;
 
   const expectations = [
     [good, 0, "good fixture"],
@@ -343,6 +356,10 @@ function runSelfTest() {
     [badSelectorId, "selectorIdentifierArgument", "selector identifier"],
     [badSelectorLiteral, "selectorInitializer", "selector initializer"],
     [badRespondsTo, "respondsToSelector", "responds(to:) check"],
+    [badComputedCallKey, "kvcForKey", "computed function call forKey"],
+    [badComputedSubscriptKey, "kvcForKey", "computed subscript forKey"],
+    [badComputedTernaryKey, "kvcForKey", "computed ternary forKey"],
+    [badForKeyPath, "kvcForKey", "forKeyPath call"],
   ];
 
   for (const [fixture, expect, label] of expectations) {
