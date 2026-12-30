@@ -1,4 +1,4 @@
-import { DEFAULT_FORMAT, formatDate, formatTimezone, inputTypeForMode, instantFromWallClock, isValid, matchFormat, matchWallClock, pad, parseInstant, partsFromDate, } from './date-format';
+import { DEFAULT_FORMAT, formatDate, formatTimezone, inputTypeForMode, instantFromWallClock, isValid, matchFormat, matchWallClock, pad, parseInstant, partsFromDate, utcFromParts, } from './date-format';
 /**
  * Parses a configured surface date, min or max. ISO timestamps with an offset are instants, then the
  * explicit `format` wins, then other ISO values.
@@ -43,6 +43,51 @@ export function toInputValue(date, mode, timezone) {
         default:
             return `${day}T${time}`;
     }
+}
+const DAY = 86400000;
+/**
+ * Serializes `min` and `max` to the bounds of the HTML input used for `mode`. When clocks go back
+ * between them, the wall-clock times of the range do not run from `min` to `max`, so the bounds of a
+ * date and time input widen to cover every time in the range. The caller has to compare instants.
+ */
+export function toInputRange(min, max, mode, timezone) {
+    var _a, _b;
+    const range = { min: toInputValue(min, mode, timezone), max: toInputValue(max, mode, timezone) };
+    if (inputTypeForMode(mode) !== 'datetime-local') {
+        return range;
+    }
+    // A clock change only reorders times close to it, so searching one day next to each bound is enough.
+    if (min !== null) {
+        const rollback = findRollback(min.getTime(), Math.min(min.getTime() + DAY, (_a = max === null || max === void 0 ? void 0 : max.getTime()) !== null && _a !== void 0 ? _a : Infinity), timezone);
+        const first = toInputValue(rollback, mode, timezone);
+        if (first !== '' && first < range.min)
+            range.min = first;
+    }
+    if (max !== null) {
+        const rollback = findRollback(Math.max(max.getTime() - DAY, (_b = min === null || min === void 0 ? void 0 : min.getTime()) !== null && _b !== void 0 ? _b : -Infinity), max.getTime(), timezone);
+        const last = toInputValue(rollback && new Date(rollback.getTime() - 1), mode, timezone);
+        if (last > range.max)
+            range.max = last;
+    }
+    return range;
+}
+/** Finds the first instant after clocks go back between two instants. */
+function findRollback(from, to, timezone) {
+    const offsetAt = (time) => utcFromParts(partsFromDate(new Date(time), timezone)) - time;
+    const offset = offsetAt(to);
+    if (from >= to || offsetAt(from) <= offset) {
+        return null;
+    }
+    let before = from;
+    let after = to;
+    while (after - before > 1) {
+        const middle = Math.floor((before + after) / 2);
+        if (offsetAt(middle) > offset)
+            before = middle;
+        else
+            after = middle;
+    }
+    return new Date(after);
 }
 /**
  * Reads the value of the HTML input used for `mode`; time-only input keeps the day of `reference`.

@@ -69,6 +69,41 @@ class CountdownSurfaceTests: XCTestCase {
         XCTAssertEqual("03:20", emitted?.value)
     }
 
+    @MainActor
+    func testExplicitDatesShowTheInstantAfterADurationSkippedByADstChange() throws {
+        let gap = "2026-03-08T07:15:00Z"
+        let updates: [(DatePickerSurfaceView) -> Void] = [
+            { XCTAssertTrue($0.setDate(string: gap)) },
+            { $0.apply(surfaceOptions: ["date": gap]) }
+        ]
+        for update in updates {
+            let provider = DatePickerViewProvider()
+            var emitted: (value: String, date: Date)?
+            provider.onDateChange = { _, date, options in
+                emitted = (DateParser.format(date, options: options), date)
+            }
+            let created = provider.createView(surfaceId: "dp-gap-explicit", options: [
+                "mode": "countDownTimer",
+                "format": "HH:mm",
+                "timezone": "America/New_York",
+                "date": "2026-03-08T06:30:00Z"
+            ])
+            let view = try XCTUnwrap(created as? DatePickerSurfaceView)
+            view.picker.countDownDuration = 135 * 60
+            view.handleValueChanged()
+            XCTAssertEqual("02:15", emitted?.value)
+
+            view.apply(surfaceOptions: ["date": "not a date"])
+            XCTAssertEqual(135 * 60, view.picker.countDownDuration)
+
+            update(view)
+            XCTAssertEqual(195 * 60, view.picker.countDownDuration)
+            view.handleValueChanged()
+            XCTAssertEqual("03:15", emitted?.value)
+            XCTAssertEqual(ISO8601DateFormatter().date(from: gap), emitted?.date)
+        }
+    }
+
     func testCountdownStaysOnItsDayWhenADstChangeSkipsMidnight() throws {
         let santiago = try XCTUnwrap(TimeZone(identifier: "America/Santiago"))
         let noon = try XCTUnwrap(ISO8601DateFormatter().date(from: "2026-09-06T15:00:00Z"))

@@ -22,8 +22,14 @@ final class DatePickerSelection {
     private DatePickerSelection() {}
 
     static Date normalize(Date candidate, DatePickerOptions options) {
-        Date aligned = align(candidate, options, Rounding.NEAREST);
+        Date min = boundFor(options.min, candidate, options);
         Date max = boundFor(options.max, candidate, options);
+        if (min != null && max != null && align(min, options, Rounding.UP).after(max)) {
+            // No allowed minute lies between the bounds. Rounding first would move an accepted value to
+            // the other bound when it is normalized again.
+            return new Date(Math.max(Math.min(candidate.getTime(), max.getTime()), min.getTime()));
+        }
+        Date aligned = align(candidate, options, Rounding.NEAREST);
         // Rounding can carry into the next day, where time-only bounds have to be applied again. A
         // candidate that was already past the maximum of its own day stays on that day.
         Date day = max != null && candidate.after(max) ? candidate : aligned;

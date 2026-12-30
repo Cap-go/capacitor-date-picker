@@ -1,7 +1,7 @@
 import { Capacitor } from '@capacitor/core';
 import { inputTypeForMode, pad, sanitizeStep, stepValue } from './date-format';
 import { DatePicker } from './plugin';
-import { formatSurfaceDate, fromInputValue, parseSurfaceDate, toInputValue } from './surface-date';
+import { formatSurfaceDate, fromInputValue, parseSurfaceDate, toInputRange, toInputValue } from './surface-date';
 function serializePickerConfig(config) {
     const payload = {};
     if (config.pickerMode !== undefined)
@@ -387,8 +387,11 @@ export class DatePickerSurface {
         const selected = this.selectedDate();
         const reference = selected !== null && selected !== void 0 ? selected : new Date();
         input.type = inputTypeForMode(pickerMode);
-        input.min = toInputValue(parseSurfaceDate(this.config.min, this.config, reference), pickerMode, timezone);
-        input.max = toInputValue(parseSurfaceDate(this.config.max, this.config, reference), pickerMode, timezone);
+        const min = parseSurfaceDate(this.config.min, this.config, reference);
+        const max = parseSurfaceDate(this.config.max, this.config, reference);
+        const range = toInputRange(min, max, pickerMode, timezone);
+        input.min = range.min;
+        input.max = range.max;
         if (input.type === 'time' || input.type === 'datetime-local') {
             const minuteStep = sanitizeStep(this.config.minuteStep);
             // HTML counts steps continuously from min, native pickers restart them every hour.

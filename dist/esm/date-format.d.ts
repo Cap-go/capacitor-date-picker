@@ -26,6 +26,7 @@ export declare function dateFromInput(value: string, mode: DatePickerMode, timez
 export declare function parseInstant(value: string): Date | null;
 /** Converts wall-clock fields in `timezone` (or the device timezone) to an instant. */
 export declare function instantFromWallClock(parts: DateParts, timezone: string | undefined): Date;
+export declare function utcFromParts(parts: DateParts): number;
 /** Reads the fields named by `format` from `value`, or returns null when it does not match. */
 export declare function matchFormat(value: string, format: string): Partial<DateParts> | null;
 /** Whether the fields name a real calendar date and time. */

@@ -16,7 +16,7 @@ import type {
   DatePickerTheme,
 } from './definitions';
 import { DatePicker } from './plugin';
-import { formatSurfaceDate, fromInputValue, parseSurfaceDate, toInputValue } from './surface-date';
+import { formatSurfaceDate, fromInputValue, parseSurfaceDate, toInputRange, toInputValue } from './surface-date';
 
 /**
  * Dynamic picker options that can be applied when creating or updating a `DatePickerSurface`.
@@ -525,8 +525,11 @@ export class DatePickerSurface {
     const selected = this.selectedDate();
     const reference = selected ?? new Date();
     input.type = inputTypeForMode(pickerMode);
-    input.min = toInputValue(parseSurfaceDate(this.config.min, this.config, reference), pickerMode, timezone);
-    input.max = toInputValue(parseSurfaceDate(this.config.max, this.config, reference), pickerMode, timezone);
+    const min = parseSurfaceDate(this.config.min, this.config, reference);
+    const max = parseSurfaceDate(this.config.max, this.config, reference);
+    const range = toInputRange(min, max, pickerMode, timezone);
+    input.min = range.min;
+    input.max = range.max;
     if (input.type === 'time' || input.type === 'datetime-local') {
       const minuteStep = sanitizeStep(this.config.minuteStep);
       // HTML counts steps continuously from min, native pickers restart them every hour.

@@ -164,6 +164,50 @@ describe('DST changes in the configured timezone', () => {
     expect(pick('2026-11-01T02:00')).toBe('2026-11-01T02:00');
   });
 
+  test('keeps every instant in the range selectable when clocks go back', async () => {
+    const { input, events, pick } = await mount({
+      ...NEW_YORK,
+      date: '2026-11-01T01:45:00-04:00',
+      min: '2026-11-01T01:45:00-04:00',
+      max: '2026-11-01T01:15:00-05:00',
+    });
+
+    expect([input.min, input.max]).toEqual(['2026-11-01T01:00', '2026-11-01T01:59']);
+    expect(pick('2026-11-01T01:50')).toBe('2026-11-01T01:50');
+    expect(events).toEqual(['2026-11-01T01:50']);
+    // 01:30 resolves to its first occurrence, 15 minutes before min.
+    expect(pick('2026-11-01T01:30')).toBe('2026-11-01T01:50');
+    expect(pick('2026-11-01T02:00')).toBe('2026-11-01T01:50');
+    expect(events).toEqual(['2026-11-01T01:50']);
+  });
+
+  test('widens a single bound in a repeated hour', async () => {
+    const max = await mount({ ...NEW_YORK, date: '2026-11-01T00:30', max: '2026-11-01T01:15:00-05:00' });
+    expect(max.pick('2026-11-01T01:50')).toBe('2026-11-01T01:50');
+
+    // Here a repeated time resolves to its second occurrence.
+    const min = await mount({
+      ...NEW_YORK,
+      timezone: 'Europe/Berlin',
+      date: '2026-10-25T04:00',
+      min: '2026-10-25T02:45:00+02:00',
+    });
+    expect(min.pick('2026-10-25T02:15')).toBe('2026-10-25T02:15');
+    expect(min.pick('2026-10-25T01:59')).toBe('2026-10-25T02:15');
+  });
+
+  test('keeps the bounds of a range that ends before clocks go back', async () => {
+    const { input, pick } = await mount({
+      ...NEW_YORK,
+      date: '2026-11-01T01:50:00-04:00',
+      min: '2026-11-01T01:46:00-04:00',
+      max: '2026-11-01T01:50:00-04:00',
+      minuteStep: 15,
+    });
+    expect([input.min, input.max]).toEqual(['2026-11-01T01:46', '2026-11-01T01:50']);
+    expect(pick('2026-11-01T01:46')).toBe('2026-11-01T01:46');
+  });
+
   test('keeps the minute that contains min selectable', async () => {
     const { pick } = await mount({ ...NEW_YORK, date: '2026-05-27T12:30', min: '2026-05-27T12:05:30-04:00' });
     expect(pick('2026-05-27T12:05')).toBe('2026-05-27T12:05');

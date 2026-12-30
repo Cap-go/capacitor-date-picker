@@ -11,6 +11,7 @@ import {
   pad,
   parseInstant,
   partsFromDate,
+  utcFromParts,
 } from './date-format';
 import type { DatePickerSurfacePickerMode } from './definitions';
 
@@ -72,6 +73,54 @@ export function toInputValue(date: Date | null, mode: DatePickerSurfacePickerMod
     default:
       return `${day}T${time}`;
   }
+}
+
+const DAY = 86_400_000;
+
+/**
+ * Serializes `min` and `max` to the bounds of the HTML input used for `mode`. When clocks go back
+ * between them, the wall-clock times of the range do not run from `min` to `max`, so the bounds of a
+ * date and time input widen to cover every time in the range. The caller has to compare instants.
+ */
+export function toInputRange(
+  min: Date | null,
+  max: Date | null,
+  mode: DatePickerSurfacePickerMode,
+  timezone?: string,
+): { min: string; max: string } {
+  const range = { min: toInputValue(min, mode, timezone), max: toInputValue(max, mode, timezone) };
+  if (inputTypeForMode(mode) !== 'datetime-local') {
+    return range;
+  }
+  // A clock change only reorders times close to it, so searching one day next to each bound is enough.
+  if (min !== null) {
+    const rollback = findRollback(min.getTime(), Math.min(min.getTime() + DAY, max?.getTime() ?? Infinity), timezone);
+    const first = toInputValue(rollback, mode, timezone);
+    if (first !== '' && first < range.min) range.min = first;
+  }
+  if (max !== null) {
+    const rollback = findRollback(Math.max(max.getTime() - DAY, min?.getTime() ?? -Infinity), max.getTime(), timezone);
+    const last = toInputValue(rollback && new Date(rollback.getTime() - 1), mode, timezone);
+    if (last > range.max) range.max = last;
+  }
+  return range;
+}
+
+/** Finds the first instant after clocks go back between two instants. */
+function findRollback(from: number, to: number, timezone: string | undefined): Date | null {
+  const offsetAt = (time: number) => utcFromParts(partsFromDate(new Date(time), timezone)) - time;
+  const offset = offsetAt(to);
+  if (from >= to || offsetAt(from) <= offset) {
+    return null;
+  }
+  let before = from;
+  let after = to;
+  while (after - before > 1) {
+    const middle = Math.floor((before + after) / 2);
+    if (offsetAt(middle) > offset) before = middle;
+    else after = middle;
+  }
+  return new Date(after);
 }
 
 /**

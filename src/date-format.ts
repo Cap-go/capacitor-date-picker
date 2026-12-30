@@ -184,7 +184,7 @@ export function instantFromWallClock(parts: DateParts, timezone: string | undefi
   return new Date(instant);
 }
 
-function utcFromParts(parts: DateParts): number {
+export function utcFromParts(parts: DateParts): number {
   return Date.UTC(parts.year, parts.month - 1, parts.day, parts.hour, parts.minute, parts.second, parts.millisecond);
 }
 

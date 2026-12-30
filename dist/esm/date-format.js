@@ -138,7 +138,7 @@ export function instantFromWallClock(parts, timezone) {
     }
     return new Date(instant);
 }
-function utcFromParts(parts) {
+export function utcFromParts(parts) {
     return Date.UTC(parts.year, parts.month - 1, parts.day, parts.hour, parts.minute, parts.second, parts.millisecond);
 }
 /** Reads the fields named by `format` from `value`, or returns null when it does not match. */

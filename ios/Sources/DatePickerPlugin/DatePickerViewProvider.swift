@@ -17,7 +17,8 @@ final class DatePickerSurfaceView: UIView {
     var onVisualChange: (() -> Void)?
 
     private var pickerFontColor: UIColor?
-    /// The last countdown selection; its duration cannot always be read back from the date.
+    /// The last countdown selection; its duration cannot always be read back from the date. Updates that
+    /// do not set a date keep it. An explicit date clears it, so the instant alone decides what is shown.
     private var countdown: CountdownSelection?
 
     init(surfaceId: String, options: DatePickerOptions) {
@@ -42,6 +43,9 @@ final class DatePickerSurfaceView: UIView {
 
     func apply(surfaceOptions: [String: String]) {
         let updated = options.merged(withSurfaceOptions: surfaceOptions)
+        if let date = surfaceOptions["date"], (try? DateParser.parse(date, options: updated)) != nil {
+            countdown = nil
+        }
         applyOptions(updated)
         setNeedsLayout()
         layoutIfNeeded()
@@ -54,6 +58,7 @@ final class DatePickerSurfaceView: UIView {
             return false
         }
         options.date = parsed
+        countdown = nil
         showSelection()
         setNeedsLayout()
         layoutIfNeeded()

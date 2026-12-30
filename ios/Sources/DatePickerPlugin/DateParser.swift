@@ -67,7 +67,8 @@ enum DateParser {
     private static func formatTimeZone(_ format: String, options: DatePickerOptions) -> TimeZone {
         let fields = format.replacingOccurrences(of: "'[^']*'", with: "", options: .regularExpression)
         let isUTC = format.hasSuffix("Z'")
-            && ["y", "M", "d"].allSatisfy { fields.contains($0) }
+            && ["y", "d"].allSatisfy { fields.contains($0) }
+            && fields.contains { "ML".contains($0) }
             && fields.contains { "HhKk".contains($0) }
         return isUTC ? TimeZone(secondsFromGMT: 0) ?? options.timeZoneValue : options.timeZoneValue
     }

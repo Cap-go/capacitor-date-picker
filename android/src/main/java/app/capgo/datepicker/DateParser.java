@@ -101,7 +101,11 @@ final class DateParser {
     private static TimeZone formatTimeZone(String format, DatePickerOptions options) {
         String fields = format.replaceAll("'[^']*'", "");
         boolean isUtc =
-            format.endsWith("Z'") && fields.contains("y") && fields.contains("M") && fields.contains("d") && fields.matches(".*[HhKk].*");
+            format.endsWith("Z'") &&
+            fields.contains("y") &&
+            fields.matches(".*[ML].*") &&
+            fields.contains("d") &&
+            fields.matches(".*[HhKk].*");
         return isUtc ? TimeZone.getTimeZone("UTC") : options.timeZoneValue();
     }
 

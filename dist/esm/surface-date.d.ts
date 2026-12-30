@@ -13,6 +13,15 @@ export declare function parseSurfaceDate(value: string | undefined, options: Sur
 /** Serializes an instant to the value expected by the HTML input used for `mode`. */
 export declare function toInputValue(date: Date | null, mode: DatePickerSurfacePickerMode, timezone?: string): string;
 /**
+ * Serializes `min` and `max` to the bounds of the HTML input used for `mode`. When clocks go back
+ * between them, the wall-clock times of the range do not run from `min` to `max`, so the bounds of a
+ * date and time input widen to cover every time in the range. The caller has to compare instants.
+ */
+export declare function toInputRange(min: Date | null, max: Date | null, mode: DatePickerSurfacePickerMode, timezone?: string): {
+    min: string;
+    max: string;
+};
+/**
  * Reads the value of the HTML input used for `mode`; time-only input keeps the day of `reference`.
  * Returns null for a wall-clock time that a DST change skips in the configured timezone.
  */

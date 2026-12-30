@@ -60,6 +60,27 @@ public class DatePickerSelectionTest {
         assertEquals("2026-05-27T12:10", normalize("2026-05-27T20:00", narrow));
     }
 
+    private static void assertStable(String expected, String value, DatePickerOptions options) throws ParseException {
+        assertEquals(expected, normalize(value, options));
+        assertEquals(expected, normalize(expected, options));
+    }
+
+    @Test
+    public void normalizingAgainKeepsTheValueWhenNoStepFits() throws ParseException {
+        DatePickerOptions narrow = options("dateAndTime", 15, "2026-05-27T10:01", "2026-05-27T10:02");
+        assertStable("2026-05-27T10:01", "2026-05-27T09:00", narrow);
+        assertStable("2026-05-27T10:02", "2026-05-27T10:08", narrow);
+
+        DatePickerOptions beforeMidnight = options("dateAndTime", 15, "2026-05-27T23:56", "2026-05-27T23:58");
+        assertStable("2026-05-27T23:56", "2026-05-27T23:40", beforeMidnight);
+        assertStable("2026-05-27T23:57", "2026-05-27T23:57", beforeMidnight);
+        assertStable("2026-05-27T23:58", "2026-05-28T00:10", beforeMidnight);
+
+        DatePickerOptions timeOnly = options("time", 15, "23:56", "23:58");
+        assertStable("2026-05-27T23:56", "2026-05-27T12:00", timeOnly);
+        assertStable("2026-05-27T23:58", "2026-05-27T23:59", timeOnly);
+    }
+
     @Test
     public void appliesTimeOnlyBoundsToTheSelectedDay() throws ParseException {
         DatePickerOptions options = options("time", 1, "09:00", "18:00");
