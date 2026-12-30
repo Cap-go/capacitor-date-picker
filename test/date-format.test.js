@@ -125,3 +125,39 @@ test('the modal picker reads the configured format before generic parsing', () =
   // Fields that are out of range for the format fall back instead of rolling over to another month.
   expect(inputValue({ ...options, date: '05/27/2026 12:00Z' })).toBe('2026-05-27T17:30');
 });
+
+describe('compact formats without separators', () => {
+  const timezone = 'Asia/Kolkata';
+
+  test.each([
+    ['yyyyLLdd', '20260115', '2026-01-15T12:00'],
+    ['yyyyLLdd', '20260527', '2026-05-27T12:00'],
+    ['yyyyMMdd', '20260115', '2026-01-15T12:00'],
+    ['yyyyMMdd', '20260527', '2026-05-27T12:00'],
+    ['ddMMyyyy', '15012026', '2026-01-15T12:00'],
+    ['yyyyLdd', '2026115', '2026-01-15T12:00'],
+    ['yyyyLdd', '20261115', '2026-11-15T12:00'],
+    ['yyyyMMddHHmmss', '20260115093005', '2026-01-15T09:30'],
+    ['yyyyMMddHHmmssSSS', '20260527093005007', '2026-05-27T09:30'],
+    ["yyyyMMdd'T'HHmmss'Z'", '20260527T120000Z', '2026-05-27T17:30'],
+  ])('%s reads %s and round-trips', (format, date, expected) => {
+    const options = { format, timezone };
+    const parsed = parseSurfaceDate(date, options);
+
+    expect(toInputValue(parsed, 'dateAndTime', timezone)).toBe(expected);
+    expect(formatSurfaceDate(parsed, options)).toBe(date);
+    // Modal picker.
+    expect(inputValue({ ...options, date, mode: 'dateAndTime' })).toBe(expected);
+    expect(minMaxValue(date, 'date', format, timezone)).toBe(expected.slice(0, 10));
+    expect(formatDate(parsed, options)).toBe(date);
+  });
+
+  test('separated fields still accept single digits', () => {
+    const options = { format: 'dd/MM/yyyy', timezone };
+    expect(toInputValue(parseSurfaceDate('5/3/2026', options), 'date', timezone)).toBe('2026-03-05');
+    expect(inputValue({ ...options, date: '5/3/2026', mode: 'date' })).toBe('2026-03-05');
+    expect(inputValue({ format: 'dd/MM/yyyy HH:mm', timezone, date: '5/3/2026 9:05', mode: 'dateAndTime' })).toBe(
+      '2026-03-05T09:05',
+    );
+  });
+});

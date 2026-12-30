@@ -156,15 +156,29 @@ var capacitorDatePicker = (function (exports, core) {
         const tokens = ['yyyy', 'MM', UNPADDED_MONTH, 'dd', 'HH', 'mm', 'ss', 'SSS'];
         let pattern = '^';
         const groups = [];
+        const tokenAt = (index) => tokens.find((candidate) => normalized.startsWith(candidate, index));
+        let followsDigits = false;
         for (let index = 0; index < normalized.length;) {
-            const token = tokens.find((candidate) => normalized.startsWith(candidate, index));
+            const token = tokenAt(index);
             if (token !== undefined) {
-                pattern += token === 'SSS' ? '(\\d{1,3})' : '(\\d{1,4})';
-                groups.push(token);
                 index += token.length;
+                const precedesDigits = tokenAt(index) !== undefined || /\d/.test(normalized.charAt(index));
+                if (token === UNPADDED_MONTH) {
+                    pattern += '(\\d{1,2})';
+                }
+                else if (followsDigits || precedesDigits) {
+                    // Without a separator, as in yyyyMMdd, only the padded width tells where a field ends.
+                    pattern += `(\\d{${token.length}})`;
+                }
+                else {
+                    pattern += token === 'SSS' ? '(\\d{1,3})' : '(\\d{1,4})';
+                }
+                groups.push(token);
+                followsDigits = true;
             }
             else {
                 pattern += escapeRegExp(normalized[index]);
+                followsDigits = /\d/.test(normalized[index]);
                 index += 1;
             }
         }
