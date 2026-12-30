@@ -3,6 +3,7 @@ package app.capgo.datepicker;
 import static org.junit.Assert.assertEquals;
 
 import java.text.ParseException;
+import java.util.Date;
 import org.junit.Test;
 
 public class DateParserTest {
@@ -41,5 +42,32 @@ public class DateParserTest {
             assertEquals("2026-05-27T23:00", DateParser.format(DateParser.parse(value, options), options));
         }
         assertEquals("2026-05-27T12:00", DateParser.format(DateParser.parse("2026-05-27", options), options));
+    }
+
+    @Test
+    public void formatsEndingInALiteralZRoundTripInUtc() throws ParseException {
+        Date instant = new Date(1779883200000L); // 2026-05-27T12:00:00Z
+        String[][] cases = {
+            {DatePickerOptions.DEFAULT_FORMAT, "2026-05-27T12:00:00.000Z"},
+            {"yyyy-MM-dd'T'HH:mm:ss'Z'", "2026-05-27T12:00:00Z"},
+            {"dd/MM/yyyy HH:mm'Z'", "27/05/2026 12:00Z"}
+        };
+        for (String timezone : new String[] {"Asia/Kolkata", "America/New_York"}) {
+            for (String[] testCase : cases) {
+                DatePickerOptions options = options(testCase[0]);
+                options.timezone = timezone;
+                String emitted = DateParser.format(instant, options);
+                assertEquals(testCase[1], emitted);
+                assertEquals(instant, DateParser.parse(emitted, options));
+            }
+        }
+    }
+
+    @Test
+    public void otherFormatsStayInTheConfiguredTimezone() {
+        Date instant = new Date(1779922800000L); // 2026-05-27T23:00:00Z
+        assertEquals("2026-05-28Z", DateParser.format(instant, options("yyyy-MM-dd'Z'")));
+        assertEquals("04:30Z", DateParser.format(instant, options("HH:mm'Z'")));
+        assertEquals("2026-05-28T04:30+0530", DateParser.format(instant, options("yyyy-MM-dd'T'HH:mmZ")));
     }
 }

@@ -21,7 +21,8 @@ export type DatePickerSurfacePickerMode = Exclude<DatePickerMode, 'range'>;
 export interface DatePickerBaseOptions {
   /**
    * Output and custom input format. Common Unicode/Java patterns and Moment-style
-   * aliases such as YYYY-MM-DD are accepted.
+   * aliases such as YYYY-MM-DD are accepted. A full date and time format ending in a
+   * literal `Z`, like the default, reads and writes UTC; other formats use `timezone`.
    *
    * @default "yyyy-MM-dd'T'HH:mm:ss.SSS'Z'"
    */

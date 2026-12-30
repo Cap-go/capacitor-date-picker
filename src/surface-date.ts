@@ -2,6 +2,7 @@ import {
   DEFAULT_FORMAT,
   type DateParts,
   formatDate,
+  formatTimezone,
   inputTypeForMode,
   instantFromWallClock,
   matchFormat,
@@ -38,8 +39,8 @@ export function parseSurfaceDate(
   }
 
   const formatted = options.format ? matchFormat(value, options.format) : null;
-  if (formatted !== null && isValid(formatted)) {
-    return instantFromFields(formatted, options.timezone, reference);
+  if (options.format && formatted !== null && isValid(formatted)) {
+    return instantFromFields(formatted, formatTimezone(options.format, options.timezone), reference);
   }
 
   const wallClock = matchWallClock(value);

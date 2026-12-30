@@ -80,8 +80,9 @@ final class DateParser {
             return null;
         }
 
-        SimpleDateFormat dateFormat = new SimpleDateFormat(normalizeFormat(options.format), options.localeValue());
-        dateFormat.setTimeZone(options.timeZoneValue());
+        String format = normalizeFormat(options.format);
+        SimpleDateFormat dateFormat = new SimpleDateFormat(format, options.localeValue());
+        dateFormat.setTimeZone(formatTimeZone(format, options));
         return dateFormat.format(date);
     }
 
@@ -93,10 +94,21 @@ final class DateParser {
         return format.replace("YYYY", "yyyy").replace("DD", "dd").replace("sss", "SSS");
     }
 
+    /**
+     * A full date and time ending in a literal Z is a UTC timestamp; every other format holds wall-clock
+     * time in the configured timezone. The iOS and web parsers follow the same rule.
+     */
+    private static TimeZone formatTimeZone(String format, DatePickerOptions options) {
+        String fields = format.replaceAll("'[^']*'", "");
+        boolean isUtc =
+            format.endsWith("Z'") && fields.contains("y") && fields.contains("M") && fields.contains("d") && fields.matches(".*[HhKk].*");
+        return isUtc ? TimeZone.getTimeZone("UTC") : options.timeZoneValue();
+    }
+
     private static Date parseWithFormat(String value, String format, DatePickerOptions options) {
         SimpleDateFormat dateFormat = new SimpleDateFormat(format, options.localeValue());
         dateFormat.setLenient(false);
-        dateFormat.setTimeZone(options.timeZoneValue());
+        dateFormat.setTimeZone(formatTimeZone(format, options));
 
         ParsePosition position = new ParsePosition(0);
         Date parsed = dateFormat.parse(value, position);

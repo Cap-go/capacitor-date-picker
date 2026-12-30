@@ -166,7 +166,7 @@ function parseByFormat(value: string, format: string, timezone: string | undefin
     millisecond: 0,
     ...matched,
   };
-  return instantFromWallClock(parts, timezone);
+  return instantFromWallClock(parts, formatTimezone(format, timezone));
 }
 
 /** Converts wall-clock fields in `timezone` (or the device timezone) to an instant. */
@@ -249,8 +249,19 @@ export function matchWallClock(value: string): Partial<DateParts> | null {
   return fields;
 }
 
+/**
+ * Timezone of the fields written and read with `format`. A full date and time ending in a literal `Z`
+ * is a UTC timestamp; every other format holds wall-clock time in `timezone`.
+ * The native parsers follow the same rule.
+ */
+export function formatTimezone(format: string, timezone: string | undefined): string | undefined {
+  const normalized = normalizeFormat(format);
+  const isUtc = normalized.endsWith('Z') && ['yyyy', 'MM', 'dd', 'HH'].every((token) => normalized.includes(token));
+  return isUtc ? 'UTC' : timezone;
+}
+
 export function formatDate(date: Date, options: DatePickerOptions & { format: string }): string {
-  const parts = partsFromDate(date, options.timezone);
+  const parts = partsFromDate(date, formatTimezone(options.format, options.timezone));
   const replacements: Record<string, string> = {
     yyyy: String(parts.year),
     MM: pad(parts.month),

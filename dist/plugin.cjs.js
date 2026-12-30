@@ -130,7 +130,7 @@ function parseByFormat(value, format, timezone) {
     const parts = Object.assign({ year: 1970, month: 1, day: 1, 
         // Some DST changes skip midnight, so a date without an hour sits at noon to stay on its day.
         hour: hasDate ? 12 : 0, minute: 0, second: 0, millisecond: 0 }, matched);
-    return instantFromWallClock(parts, timezone);
+    return instantFromWallClock(parts, formatTimezone(format, timezone));
 }
 /** Converts wall-clock fields in `timezone` (or the device timezone) to an instant. */
 function instantFromWallClock(parts, timezone) {
@@ -211,8 +211,18 @@ function matchWallClock(value) {
     }
     return fields;
 }
+/**
+ * Timezone of the fields written and read with `format`. A full date and time ending in a literal `Z`
+ * is a UTC timestamp; every other format holds wall-clock time in `timezone`.
+ * The native parsers follow the same rule.
+ */
+function formatTimezone(format, timezone) {
+    const normalized = normalizeFormat(format);
+    const isUtc = normalized.endsWith('Z') && ['yyyy', 'MM', 'dd', 'HH'].every((token) => normalized.includes(token));
+    return isUtc ? 'UTC' : timezone;
+}
 function formatDate(date, options) {
-    const parts = partsFromDate(date, options.timezone);
+    const parts = partsFromDate(date, formatTimezone(options.format, options.timezone));
     const replacements = {
         yyyy: String(parts.year),
         MM: pad(parts.month),
@@ -326,8 +336,8 @@ function parseSurfaceDate(value, options, reference = new Date()) {
         return instant;
     }
     const formatted = options.format ? matchFormat(value, options.format) : null;
-    if (formatted !== null && isValid(formatted)) {
-        return instantFromFields(formatted, options.timezone, reference);
+    if (options.format && formatted !== null && isValid(formatted)) {
+        return instantFromFields(formatted, formatTimezone(options.format, options.timezone), reference);
     }
     const wallClock = matchWallClock(value);
     if (wallClock !== null) {

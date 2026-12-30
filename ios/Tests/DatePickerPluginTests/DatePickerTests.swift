@@ -161,6 +161,41 @@ class DatePickerTests: XCTestCase {
         }
     }
 
+    func testFormatsEndingInALiteralZRoundTripInUTC() throws {
+        let instant = try XCTUnwrap(ISO8601DateFormatter().date(from: "2026-05-27T12:00:00Z"))
+        let cases = [
+            (DatePickerOptions.defaultFormat, "2026-05-27T12:00:00.000Z"),
+            ("yyyy-MM-dd'T'HH:mm:ss'Z'", "2026-05-27T12:00:00Z"),
+            ("dd/MM/yyyy HH:mm'Z'", "27/05/2026 12:00Z")
+        ]
+        let options = DatePickerOptions()
+        options.locale = "en_US_POSIX"
+        for timezone in ["Asia/Kolkata", "America/New_York"] {
+            options.timezone = timezone
+            for (format, expected) in cases {
+                options.format = format
+                let emitted = DateParser.format(instant, options: options)
+                XCTAssertEqual(expected, emitted)
+                XCTAssertEqual(instant, try DateParser.parse(emitted, options: options), "\(timezone) \(format)")
+            }
+        }
+    }
+
+    func testOtherFormatsStayInTheConfiguredTimezone() throws {
+        let instant = try XCTUnwrap(ISO8601DateFormatter().date(from: "2026-05-27T23:00:00Z"))
+        let options = DatePickerOptions()
+        options.locale = "en_US_POSIX"
+        options.timezone = "Asia/Kolkata"
+        for (format, expected) in [
+            ("yyyy-MM-dd'Z'", "2026-05-28Z"),
+            ("HH:mm'Z'", "04:30Z"),
+            ("yyyy-MM-dd'T'HH:mmZ", "2026-05-28T04:30+0530")
+        ] {
+            options.format = format
+            XCTAssertEqual(expected, DateParser.format(instant, options: options))
+        }
+    }
+
     @MainActor
     func testYearAndMonthSurfaceAlwaysUsesWheels() throws {
         guard #available(iOS 17.4, *) else {

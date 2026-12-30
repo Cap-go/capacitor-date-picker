@@ -30,6 +30,12 @@ export declare function instantFromWallClock(parts: DateParts, timezone: string 
 export declare function matchFormat(value: string, format: string): Partial<DateParts> | null;
 /** Reads an ISO-like date and/or time without an offset, or returns null when it does not match. */
 export declare function matchWallClock(value: string): Partial<DateParts> | null;
+/**
+ * Timezone of the fields written and read with `format`. A full date and time ending in a literal `Z`
+ * is a UTC timestamp; every other format holds wall-clock time in `timezone`.
+ * The native parsers follow the same rule.
+ */
+export declare function formatTimezone(format: string, timezone: string | undefined): string | undefined;
 export declare function formatDate(date: Date, options: DatePickerOptions & {
     format: string;
 }): string;

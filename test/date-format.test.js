@@ -81,3 +81,31 @@ test('keeps date-only values on their day when a DST change skips midnight', () 
   const format = 'dd/MM/yyyy HH:mm';
   expect(inputValue({ ...options, mode: 'dateAndTime', format, date: '07/09/2026 00:00' })).toBe('2026-09-07T00:00');
 });
+
+describe.each(['Asia/Kolkata', 'America/New_York', 'GMT+05:30'])('formats ending in a literal Z in %s', (timezone) => {
+  const instant = Date.parse('2026-05-27T12:00:00.000Z');
+
+  test.each([
+    [DEFAULT_FORMAT, '2026-05-27T12:00:00.000Z'],
+    ["yyyy-MM-dd'T'HH:mm:ss'Z'", '2026-05-27T12:00:00Z'],
+    ["dd/MM/yyyy HH:mm'Z'", '27/05/2026 12:00Z'],
+  ])('%s emits UTC and round-trips', (format, expected) => {
+    const options = { format, timezone };
+    const local = toInputValue(new Date(instant), 'dateAndTime', timezone);
+    const picked = fromInputValue(local, options, new Date(0));
+    const emitted = formatSurfaceDate(picked, options);
+
+    expect(emitted).toBe(expected);
+    expect(parseSurfaceDate(emitted, options).getTime()).toBe(instant);
+    // Modal picker.
+    expect(formatDate(dateFromInput(local, 'dateAndTime', timezone), options)).toBe(expected);
+    expect(inputValue({ date: emitted, mode: 'dateAndTime', ...options })).toBe(local);
+  });
+
+  test('partial formats stay in the configured timezone', () => {
+    const picked = new Date('2026-05-27T23:00:00Z');
+    const [day, time] = toInputValue(picked, 'dateAndTime', timezone).split('T');
+    expect(formatDate(picked, { format: "yyyy-MM-dd'Z'", timezone })).toBe(`${day}Z`);
+    expect(formatDate(picked, { format: "HH:mm'Z'", timezone })).toBe(`${time}Z`);
+  });
+});
