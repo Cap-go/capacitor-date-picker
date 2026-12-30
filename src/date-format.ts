@@ -2,6 +2,9 @@ import type { DatePickerMode, DatePickerOptions } from './definitions';
 
 export const DEFAULT_FORMAT = "yyyy-MM-dd'T'HH:mm:ss.SSS'Z'";
 
+/** Stands for an unquoted `L`, a month without padding, in a normalized format. */
+const UNPADDED_MONTH = '\uE000';
+
 export interface DateParts {
   year: number;
   month: number;
@@ -191,7 +194,7 @@ export function utcFromParts(parts: DateParts): number {
 /** Reads the fields named by `format` from `value`, or returns null when it does not match. */
 export function matchFormat(value: string, format: string): Partial<DateParts> | null {
   const normalized = normalizeFormat(format);
-  const tokens = ['yyyy', 'MM', 'dd', 'HH', 'mm', 'ss', 'SSS'];
+  const tokens = ['yyyy', 'MM', UNPADDED_MONTH, 'dd', 'HH', 'mm', 'ss', 'SSS'];
   let pattern = '^';
   const groups: string[] = [];
 
@@ -216,7 +219,7 @@ export function matchFormat(value: string, format: string): Partial<DateParts> |
   groups.forEach((group, index) => {
     const parsed = Number(match[index + 1]);
     if (group === 'yyyy') parts.year = parsed;
-    if (group === 'MM') parts.month = parsed;
+    if (group === 'MM' || group === UNPADDED_MONTH) parts.month = parsed;
     if (group === 'dd') parts.day = parsed;
     if (group === 'HH') parts.hour = parsed;
     if (group === 'mm') parts.minute = parsed;
@@ -274,7 +277,10 @@ export function matchWallClock(value: string): Partial<DateParts> | null {
  */
 export function formatTimezone(format: string, timezone: string | undefined): string | undefined {
   const normalized = normalizeFormat(format);
-  const isUtc = normalized.endsWith('Z') && ['yyyy', 'MM', 'dd', 'HH'].every((token) => normalized.includes(token));
+  const isUtc =
+    normalized.endsWith('Z') &&
+    ['yyyy', 'dd', 'HH'].every((token) => normalized.includes(token)) &&
+    ['MM', UNPADDED_MONTH].some((token) => normalized.includes(token));
   return isUtc ? 'UTC' : timezone;
 }
 
@@ -283,6 +289,7 @@ export function formatDate(date: Date, options: DatePickerOptions & { format: st
   const replacements: Record<string, string> = {
     yyyy: String(parts.year),
     MM: pad(parts.month),
+    [UNPADDED_MONTH]: String(parts.month),
     dd: pad(parts.day),
     HH: pad(parts.hour),
     mm: pad(parts.minute),
@@ -290,7 +297,7 @@ export function formatDate(date: Date, options: DatePickerOptions & { format: st
     SSS: pad(parts.millisecond, 3),
   };
 
-  return normalizeFormat(options.format).replace(/yyyy|MM|dd|HH|mm|ss|SSS/g, (token) => replacements[token]);
+  return normalizeFormat(options.format).replace(/yyyy|MM|\uE000|dd|HH|mm|ss|SSS/g, (token) => replacements[token]);
 }
 
 /** Offset in minutes of a fixed `GMT±HH[:MM]` / `UTC±HH[:MM]` timezone, which `Intl` rejects. */
@@ -364,7 +371,13 @@ function localParts(date: Date): DateParts {
 }
 
 function normalizeFormat(format: string): string {
-  return format.replace(/YYYY/g, 'yyyy').replace(/DD/g, 'dd').replace(/Y/g, 'y').replace(/D/g, 'd').replace(/'/g, '');
+  return format
+    .replace(/'[^']*'|L+/g, (run) => (run === 'LL' ? 'MM' : run === 'L' ? UNPADDED_MONTH : run))
+    .replace(/YYYY/g, 'yyyy')
+    .replace(/DD/g, 'dd')
+    .replace(/Y/g, 'y')
+    .replace(/D/g, 'd')
+    .replace(/'/g, '');
 }
 
 export function sanitizeStep(step: number | undefined): number {

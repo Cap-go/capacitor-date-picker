@@ -151,22 +151,25 @@ describe('DST changes in the configured timezone', () => {
     expect(events).toEqual([]);
   });
 
-  test('rejects an instant before min in a repeated hour', async () => {
+  test('uses the second occurrence of a repeated time when the first is before min', async () => {
     const { events, pick } = await mount({
       ...NEW_YORK,
+      format: undefined,
       date: '2026-11-01T03:00',
       min: '2026-11-01T01:30:00-05:00',
     });
 
-    // 01:45 resolves to its first occurrence, 45 minutes before min.
-    expect(pick('2026-11-01T01:45')).toBe('2026-11-01T03:00');
+    expect(pick('2026-11-01T01:15')).toBe('2026-11-01T03:00');
     expect(events).toEqual([]);
+    expect(pick('2026-11-01T01:45')).toBe('2026-11-01T01:45');
     expect(pick('2026-11-01T02:00')).toBe('2026-11-01T02:00');
+    expect(events).toEqual(['2026-11-01T06:45:00.000Z', '2026-11-01T07:00:00.000Z']);
   });
 
   test('keeps every instant in the range selectable when clocks go back', async () => {
     const { input, events, pick } = await mount({
       ...NEW_YORK,
+      format: undefined,
       date: '2026-11-01T01:45:00-04:00',
       min: '2026-11-01T01:45:00-04:00',
       max: '2026-11-01T01:15:00-05:00',
@@ -174,11 +177,14 @@ describe('DST changes in the configured timezone', () => {
 
     expect([input.min, input.max]).toEqual(['2026-11-01T01:00', '2026-11-01T01:59']);
     expect(pick('2026-11-01T01:50')).toBe('2026-11-01T01:50');
-    expect(events).toEqual(['2026-11-01T01:50']);
-    // 01:30 resolves to its first occurrence, 15 minutes before min.
-    expect(pick('2026-11-01T01:30')).toBe('2026-11-01T01:50');
-    expect(pick('2026-11-01T02:00')).toBe('2026-11-01T01:50');
-    expect(events).toEqual(['2026-11-01T01:50']);
+    expect(events).toEqual(['2026-11-01T05:50:00.000Z']);
+    // The first occurrence of 01:10 is before min, the second one is in the range.
+    expect(pick('2026-11-01T01:10')).toBe('2026-11-01T01:10');
+    expect(events).toEqual(['2026-11-01T05:50:00.000Z', '2026-11-01T06:10:00.000Z']);
+    // Both occurrences of 01:30 are outside the range.
+    expect(pick('2026-11-01T01:30')).toBe('2026-11-01T01:10');
+    expect(pick('2026-11-01T02:00')).toBe('2026-11-01T01:10');
+    expect(events).toHaveLength(2);
   });
 
   test('widens a single bound in a repeated hour', async () => {
@@ -194,6 +200,17 @@ describe('DST changes in the configured timezone', () => {
     });
     expect(min.pick('2026-10-25T02:15')).toBe('2026-10-25T02:15');
     expect(min.pick('2026-10-25T01:59')).toBe('2026-10-25T02:15');
+
+    // The second occurrence is after max, so the first one is used.
+    const berlin = await mount({
+      ...NEW_YORK,
+      format: undefined,
+      timezone: 'Europe/Berlin',
+      date: '2026-10-25T01:00',
+      max: '2026-10-25T02:45:00+02:00',
+    });
+    expect(berlin.pick('2026-10-25T02:15')).toBe('2026-10-25T02:15');
+    expect(berlin.events).toEqual(['2026-10-25T00:15:00.000Z']);
   });
 
   test('keeps the bounds of a range that ends before clocks go back', async () => {

@@ -87,6 +87,9 @@ describe.each(['Asia/Kolkata', 'America/New_York', 'GMT+05:30'])('formats ending
     [DEFAULT_FORMAT, '2026-05-27T12:00:00.000Z'],
     ["yyyy-MM-dd'T'HH:mm:ss'Z'", '2026-05-27T12:00:00Z'],
     ["dd/MM/yyyy HH:mm'Z'", '27/05/2026 12:00Z'],
+    ["yyyy-LL-dd HH:mm'Z'", '2026-05-27 12:00Z'],
+    ["dd/L/yyyy HH:mm'Z'", '27/5/2026 12:00Z'],
+    ["dd/L/yyyy 'L' HH:mm'Z'", '27/5/2026 L 12:00Z'],
     // Generic Date parsing would read this one as March 5.
     ["dd/MM/yyyy HH:mm'Z'", '03/05/2026 12:00Z', '2026-05-03T12:00:00.000Z'],
   ])('%s emits %s and round-trips', (format, expected, iso = '2026-05-27T12:00:00.000Z') => {

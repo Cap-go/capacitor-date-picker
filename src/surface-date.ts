@@ -106,18 +106,22 @@ export function toInputRange(
   return range;
 }
 
+/** Offset of the wall clock from UTC at an instant, in milliseconds. */
+function offsetAt(time: number, timezone: string | undefined): number {
+  return utcFromParts(partsFromDate(new Date(time), timezone)) - time;
+}
+
 /** Finds the first instant after clocks go back between two instants. */
 function findRollback(from: number, to: number, timezone: string | undefined): Date | null {
-  const offsetAt = (time: number) => utcFromParts(partsFromDate(new Date(time), timezone)) - time;
-  const offset = offsetAt(to);
-  if (from >= to || offsetAt(from) <= offset) {
+  const offset = offsetAt(to, timezone);
+  if (from >= to || offsetAt(from, timezone) <= offset) {
     return null;
   }
   let before = from;
   let after = to;
   while (after - before > 1) {
     const middle = Math.floor((before + after) / 2);
-    if (offsetAt(middle) > offset) before = middle;
+    if (offsetAt(middle, timezone) > offset) before = middle;
     else after = middle;
   }
   return new Date(after);
@@ -125,17 +129,31 @@ function findRollback(from: number, to: number, timezone: string | undefined): D
 
 /**
  * Reads the value of the HTML input used for `mode`; time-only input keeps the day of `reference`.
- * Returns null for a wall-clock time that a DST change skips in the configured timezone.
+ * A time that is repeated when clocks go back resolves to the other occurrence when `accepts` rejects
+ * the default one. Returns null when no occurrence is accepted, or for a time that a DST change skips
+ * in the configured timezone.
  */
-export function fromInputValue(value: string, options: SurfaceDateOptions, reference: Date): Date | null {
+export function fromInputValue(
+  value: string,
+  options: SurfaceDateOptions,
+  reference: Date,
+  accepts: (instant: Date) => boolean = () => true,
+): Date | null {
   const fields = matchWallClock(value);
   if (fields === null || !isValid(fields)) {
     return null;
   }
   const instant = instantFromFields(fields, options.timezone, reference);
-  const actual = partsFromDate(instant, options.timezone);
-  const exists = (Object.keys(fields) as (keyof DateParts)[]).every((field) => fields[field] === actual[field]);
-  return exists ? instant : null;
+  const offset = offsetAt(instant.getTime(), options.timezone);
+  // A repeated time matches once with the offset before the clock change and once with the one after.
+  const others = [-DAY, DAY].map(
+    (distance) => new Date(instant.getTime() + offset - offsetAt(instant.getTime() + distance, options.timezone)),
+  );
+  const matches = (candidate: Date) => {
+    const actual = partsFromDate(candidate, options.timezone);
+    return (Object.keys(fields) as (keyof DateParts)[]).every((field) => fields[field] === actual[field]);
+  };
+  return [instant, ...others].find((candidate) => matches(candidate) && accepts(candidate)) ?? null;
 }
 
 /** Formats a selection the way the native pickers emit it. */

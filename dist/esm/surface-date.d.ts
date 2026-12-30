@@ -23,9 +23,11 @@ export declare function toInputRange(min: Date | null, max: Date | null, mode: D
 };
 /**
  * Reads the value of the HTML input used for `mode`; time-only input keeps the day of `reference`.
- * Returns null for a wall-clock time that a DST change skips in the configured timezone.
+ * A time that is repeated when clocks go back resolves to the other occurrence when `accepts` rejects
+ * the default one. Returns null when no occurrence is accepted, or for a time that a DST change skips
+ * in the configured timezone.
  */
-export declare function fromInputValue(value: string, options: SurfaceDateOptions, reference: Date): Date | null;
+export declare function fromInputValue(value: string, options: SurfaceDateOptions, reference: Date, accepts?: (instant: Date) => boolean): Date | null;
 /** Formats a selection the way the native pickers emit it. */
 export declare function formatSurfaceDate(date: Date, options: SurfaceDateOptions): string;
 export {};

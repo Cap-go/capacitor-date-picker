@@ -1,4 +1,6 @@
 export const DEFAULT_FORMAT = "yyyy-MM-dd'T'HH:mm:ss.SSS'Z'";
+/** Stands for an unquoted `L`, a month without padding, in a normalized format. */
+const UNPADDED_MONTH = '\uE000';
 export function inputTypeForMode(mode) {
     if (mode === 'time' || mode === 'countDownTimer') {
         return 'time';
@@ -144,7 +146,7 @@ export function utcFromParts(parts) {
 /** Reads the fields named by `format` from `value`, or returns null when it does not match. */
 export function matchFormat(value, format) {
     const normalized = normalizeFormat(format);
-    const tokens = ['yyyy', 'MM', 'dd', 'HH', 'mm', 'ss', 'SSS'];
+    const tokens = ['yyyy', 'MM', UNPADDED_MONTH, 'dd', 'HH', 'mm', 'ss', 'SSS'];
     let pattern = '^';
     const groups = [];
     for (let index = 0; index < normalized.length;) {
@@ -168,7 +170,7 @@ export function matchFormat(value, format) {
         const parsed = Number(match[index + 1]);
         if (group === 'yyyy')
             parts.year = parsed;
-        if (group === 'MM')
+        if (group === 'MM' || group === UNPADDED_MONTH)
             parts.month = parsed;
         if (group === 'dd')
             parts.day = parsed;
@@ -225,7 +227,9 @@ export function matchWallClock(value) {
  */
 export function formatTimezone(format, timezone) {
     const normalized = normalizeFormat(format);
-    const isUtc = normalized.endsWith('Z') && ['yyyy', 'MM', 'dd', 'HH'].every((token) => normalized.includes(token));
+    const isUtc = normalized.endsWith('Z') &&
+        ['yyyy', 'dd', 'HH'].every((token) => normalized.includes(token)) &&
+        ['MM', UNPADDED_MONTH].some((token) => normalized.includes(token));
     return isUtc ? 'UTC' : timezone;
 }
 export function formatDate(date, options) {
@@ -233,13 +237,14 @@ export function formatDate(date, options) {
     const replacements = {
         yyyy: String(parts.year),
         MM: pad(parts.month),
+        [UNPADDED_MONTH]: String(parts.month),
         dd: pad(parts.day),
         HH: pad(parts.hour),
         mm: pad(parts.minute),
         ss: pad(parts.second),
         SSS: pad(parts.millisecond, 3),
     };
-    return normalizeFormat(options.format).replace(/yyyy|MM|dd|HH|mm|ss|SSS/g, (token) => replacements[token]);
+    return normalizeFormat(options.format).replace(/yyyy|MM|\uE000|dd|HH|mm|ss|SSS/g, (token) => replacements[token]);
 }
 /** Offset in minutes of a fixed `GMT±HH[:MM]` / `UTC±HH[:MM]` timezone, which `Intl` rejects. */
 function fixedOffsetMinutes(timezone) {
@@ -310,7 +315,13 @@ function localParts(date) {
     };
 }
 function normalizeFormat(format) {
-    return format.replace(/YYYY/g, 'yyyy').replace(/DD/g, 'dd').replace(/Y/g, 'y').replace(/D/g, 'd').replace(/'/g, '');
+    return format
+        .replace(/'[^']*'|L+/g, (run) => (run === 'LL' ? 'MM' : run === 'L' ? UNPADDED_MONTH : run))
+        .replace(/YYYY/g, 'yyyy')
+        .replace(/DD/g, 'dd')
+        .replace(/Y/g, 'y')
+        .replace(/D/g, 'd')
+        .replace(/'/g, '');
 }
 export function sanitizeStep(step) {
     if (step === undefined || !Number.isFinite(step)) {

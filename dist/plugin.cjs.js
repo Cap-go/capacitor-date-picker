@@ -7,6 +7,8 @@ const DatePicker = core.registerPlugin('DatePicker', {
 });
 
 const DEFAULT_FORMAT = "yyyy-MM-dd'T'HH:mm:ss.SSS'Z'";
+/** Stands for an unquoted `L`, a month without padding, in a normalized format. */
+const UNPADDED_MONTH = '\uE000';
 function inputTypeForMode(mode) {
     if (mode === 'time' || mode === 'countDownTimer') {
         return 'time';
@@ -152,7 +154,7 @@ function utcFromParts(parts) {
 /** Reads the fields named by `format` from `value`, or returns null when it does not match. */
 function matchFormat(value, format) {
     const normalized = normalizeFormat(format);
-    const tokens = ['yyyy', 'MM', 'dd', 'HH', 'mm', 'ss', 'SSS'];
+    const tokens = ['yyyy', 'MM', UNPADDED_MONTH, 'dd', 'HH', 'mm', 'ss', 'SSS'];
     let pattern = '^';
     const groups = [];
     for (let index = 0; index < normalized.length;) {
@@ -176,7 +178,7 @@ function matchFormat(value, format) {
         const parsed = Number(match[index + 1]);
         if (group === 'yyyy')
             parts.year = parsed;
-        if (group === 'MM')
+        if (group === 'MM' || group === UNPADDED_MONTH)
             parts.month = parsed;
         if (group === 'dd')
             parts.day = parsed;
@@ -233,7 +235,9 @@ function matchWallClock(value) {
  */
 function formatTimezone(format, timezone) {
     const normalized = normalizeFormat(format);
-    const isUtc = normalized.endsWith('Z') && ['yyyy', 'MM', 'dd', 'HH'].every((token) => normalized.includes(token));
+    const isUtc = normalized.endsWith('Z') &&
+        ['yyyy', 'dd', 'HH'].every((token) => normalized.includes(token)) &&
+        ['MM', UNPADDED_MONTH].some((token) => normalized.includes(token));
     return isUtc ? 'UTC' : timezone;
 }
 function formatDate(date, options) {
@@ -241,13 +245,14 @@ function formatDate(date, options) {
     const replacements = {
         yyyy: String(parts.year),
         MM: pad(parts.month),
+        [UNPADDED_MONTH]: String(parts.month),
         dd: pad(parts.day),
         HH: pad(parts.hour),
         mm: pad(parts.minute),
         ss: pad(parts.second),
         SSS: pad(parts.millisecond, 3),
     };
-    return normalizeFormat(options.format).replace(/yyyy|MM|dd|HH|mm|ss|SSS/g, (token) => replacements[token]);
+    return normalizeFormat(options.format).replace(/yyyy|MM|\uE000|dd|HH|mm|ss|SSS/g, (token) => replacements[token]);
 }
 /** Offset in minutes of a fixed `GMT±HH[:MM]` / `UTC±HH[:MM]` timezone, which `Intl` rejects. */
 function fixedOffsetMinutes(timezone) {
@@ -318,7 +323,13 @@ function localParts(date) {
     };
 }
 function normalizeFormat(format) {
-    return format.replace(/YYYY/g, 'yyyy').replace(/DD/g, 'dd').replace(/Y/g, 'y').replace(/D/g, 'd').replace(/'/g, '');
+    return format
+        .replace(/'[^']*'|L+/g, (run) => (run === 'LL' ? 'MM' : run === 'L' ? UNPADDED_MONTH : run))
+        .replace(/YYYY/g, 'yyyy')
+        .replace(/DD/g, 'dd')
+        .replace(/Y/g, 'y')
+        .replace(/D/g, 'd')
+        .replace(/'/g, '');
 }
 function sanitizeStep(step) {
     if (step === undefined || !Number.isFinite(step)) {
@@ -408,18 +419,21 @@ function toInputRange(min, max, mode, timezone) {
     }
     return range;
 }
+/** Offset of the wall clock from UTC at an instant, in milliseconds. */
+function offsetAt(time, timezone) {
+    return utcFromParts(partsFromDate(new Date(time), timezone)) - time;
+}
 /** Finds the first instant after clocks go back between two instants. */
 function findRollback(from, to, timezone) {
-    const offsetAt = (time) => utcFromParts(partsFromDate(new Date(time), timezone)) - time;
-    const offset = offsetAt(to);
-    if (from >= to || offsetAt(from) <= offset) {
+    const offset = offsetAt(to, timezone);
+    if (from >= to || offsetAt(from, timezone) <= offset) {
         return null;
     }
     let before = from;
     let after = to;
     while (after - before > 1) {
         const middle = Math.floor((before + after) / 2);
-        if (offsetAt(middle) > offset)
+        if (offsetAt(middle, timezone) > offset)
             before = middle;
         else
             after = middle;
@@ -428,17 +442,25 @@ function findRollback(from, to, timezone) {
 }
 /**
  * Reads the value of the HTML input used for `mode`; time-only input keeps the day of `reference`.
- * Returns null for a wall-clock time that a DST change skips in the configured timezone.
+ * A time that is repeated when clocks go back resolves to the other occurrence when `accepts` rejects
+ * the default one. Returns null when no occurrence is accepted, or for a time that a DST change skips
+ * in the configured timezone.
  */
-function fromInputValue(value, options, reference) {
+function fromInputValue(value, options, reference, accepts = () => true) {
+    var _a;
     const fields = matchWallClock(value);
     if (fields === null || !isValid(fields)) {
         return null;
     }
     const instant = instantFromFields(fields, options.timezone, reference);
-    const actual = partsFromDate(instant, options.timezone);
-    const exists = Object.keys(fields).every((field) => fields[field] === actual[field]);
-    return exists ? instant : null;
+    const offset = offsetAt(instant.getTime(), options.timezone);
+    // A repeated time matches once with the offset before the clock change and once with the one after.
+    const others = [-DAY, DAY].map((distance) => new Date(instant.getTime() + offset - offsetAt(instant.getTime() + distance, options.timezone)));
+    const matches = (candidate) => {
+        const actual = partsFromDate(candidate, options.timezone);
+        return Object.keys(fields).every((field) => fields[field] === actual[field]);
+    };
+    return (_a = [instant, ...others].find((candidate) => matches(candidate) && accepts(candidate))) !== null && _a !== void 0 ? _a : null;
 }
 /** Formats a selection the way the native pickers emit it. */
 function formatSurfaceDate(date, options) {
@@ -792,12 +814,8 @@ class DatePickerSurface {
             if (!input.value)
                 return;
             const current = this.selectedDate();
-            const selected = fromInputValue(input.value, this.config, current !== null && current !== void 0 ? current : new Date());
-            if (selected === null ||
-                !input.checkValidity() ||
-                !isInRange(input) ||
-                !this.isInstantInRange(input, selected) ||
-                !this.matchesMinuteStep(input)) {
+            const selected = fromInputValue(input.value, this.config, current !== null && current !== void 0 ? current : new Date(), (instant) => this.isInstantInRange(input, instant));
+            if (selected === null || !input.checkValidity() || !isInRange(input) || !this.matchesMinuteStep(input)) {
                 // Restore last valid value so the visible input stays within min/max/minuteStep bounds.
                 input.value = current ? toInputValue(current, (_a = this.config.pickerMode) !== null && _a !== void 0 ? _a : 'date', this.config.timezone) : '';
                 return;

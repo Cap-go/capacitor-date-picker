@@ -465,14 +465,10 @@ export class DatePickerSurface {
     input.addEventListener('change', () => {
       if (!input.value) return;
       const current = this.selectedDate();
-      const selected = fromInputValue(input.value, this.config, current ?? new Date());
-      if (
-        selected === null ||
-        !input.checkValidity() ||
-        !isInRange(input) ||
-        !this.isInstantInRange(input, selected) ||
-        !this.matchesMinuteStep(input)
-      ) {
+      const selected = fromInputValue(input.value, this.config, current ?? new Date(), (instant) =>
+        this.isInstantInRange(input, instant),
+      );
+      if (selected === null || !input.checkValidity() || !isInRange(input) || !this.matchesMinuteStep(input)) {
         // Restore last valid value so the visible input stays within min/max/minuteStep bounds.
         input.value = current ? toInputValue(current, this.config.pickerMode ?? 'date', this.config.timezone) : '';
         return;
