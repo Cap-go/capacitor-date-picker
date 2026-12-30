@@ -28,6 +28,8 @@ export declare function parseInstant(value: string): Date | null;
 export declare function instantFromWallClock(parts: DateParts, timezone: string | undefined): Date;
 /** Reads the fields named by `format` from `value`, or returns null when it does not match. */
 export declare function matchFormat(value: string, format: string): Partial<DateParts> | null;
+/** Whether the fields name a real calendar date and time. */
+export declare function isValid(fields: Partial<DateParts>): boolean;
 /** Reads an ISO-like date and/or time without an offset, or returns null when it does not match. */
 export declare function matchWallClock(value: string): Partial<DateParts> | null;
 /**

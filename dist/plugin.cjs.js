@@ -85,15 +85,16 @@ function parseDate(value, format, mode, timezone) {
     if (instant !== null) {
         return instant;
     }
+    // Before generic parsing, which reads 03/05/2026 as March 5 whatever the format says.
+    const fromFormat = parseByFormat(value, format, timezone);
+    if (fromFormat !== null) {
+        return fromFormat;
+    }
     const native = new Date(value);
     // Without an offset the engine would read the device timezone instead of the configured one.
     const isInstant = !timezone || /(Z|GMT|UTC|[+-]\d{2}:?\d{2})$/i.test(value);
     if (!Number.isNaN(native.getTime()) && isInstant && !isDateOnly(value, mode)) {
         return native;
-    }
-    const fromFormat = parseByFormat(value, format, timezone);
-    if (fromFormat !== null) {
-        return fromFormat;
     }
     if (/^\d{4}-\d{2}-\d{2}$/.test(value)) {
         const [year, month, day] = value.split('-').map(Number);
@@ -123,7 +124,7 @@ function parseInstant(value) {
 }
 function parseByFormat(value, format, timezone) {
     const matched = matchFormat(value, format);
-    if (matched === null) {
+    if (matched === null || !isValid(matched)) {
         return null;
     }
     const hasDate = matched.year !== undefined || matched.month !== undefined || matched.day !== undefined;
@@ -189,6 +190,20 @@ function matchFormat(value, format) {
             parts.millisecond = parsed;
     });
     return parts;
+}
+/** Whether the fields name a real calendar date and time. */
+function isValid(fields) {
+    const { year = 2000, month = 1, day = 1, hour = 0, minute = 0, second = 0 } = fields;
+    const lastDay = new Date(Date.UTC(year, month, 0)).getUTCDate();
+    return (Object.keys(fields).length > 0 &&
+        year >= 1000 &&
+        month >= 1 &&
+        month <= 12 &&
+        day >= 1 &&
+        day <= lastDay &&
+        hour <= 23 &&
+        minute <= 59 &&
+        second <= 59);
 }
 /** Reads an ISO-like date and/or time without an offset, or returns null when it does not match. */
 function matchWallClock(value) {
@@ -383,19 +398,6 @@ function fromInputValue(value, options, reference) {
 /** Formats a selection the way the native pickers emit it. */
 function formatSurfaceDate(date, options) {
     return formatDate(date, { format: options.format || DEFAULT_FORMAT, timezone: options.timezone });
-}
-function isValid(fields) {
-    const { year = 2000, month = 1, day = 1, hour = 0, minute = 0, second = 0 } = fields;
-    const lastDay = new Date(Date.UTC(year, month, 0)).getUTCDate();
-    return (Object.keys(fields).length > 0 &&
-        year >= 1000 &&
-        month >= 1 &&
-        month <= 12 &&
-        day >= 1 &&
-        day <= lastDay &&
-        hour <= 23 &&
-        minute <= 59 &&
-        second <= 59);
 }
 function instantFromFields(fields, timezone, reference) {
     var _a, _b, _c, _d, _e, _f, _g;

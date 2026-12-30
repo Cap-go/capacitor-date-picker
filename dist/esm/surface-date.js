@@ -1,4 +1,4 @@
-import { DEFAULT_FORMAT, formatDate, formatTimezone, inputTypeForMode, instantFromWallClock, matchFormat, matchWallClock, pad, parseInstant, partsFromDate, } from './date-format';
+import { DEFAULT_FORMAT, formatDate, formatTimezone, inputTypeForMode, instantFromWallClock, isValid, matchFormat, matchWallClock, pad, parseInstant, partsFromDate, } from './date-format';
 /**
  * Parses a configured surface date, min or max. ISO timestamps with an offset are instants, then the
  * explicit `format` wins, then other ISO values.
@@ -61,19 +61,6 @@ export function fromInputValue(value, options, reference) {
 /** Formats a selection the way the native pickers emit it. */
 export function formatSurfaceDate(date, options) {
     return formatDate(date, { format: options.format || DEFAULT_FORMAT, timezone: options.timezone });
-}
-function isValid(fields) {
-    const { year = 2000, month = 1, day = 1, hour = 0, minute = 0, second = 0 } = fields;
-    const lastDay = new Date(Date.UTC(year, month, 0)).getUTCDate();
-    return (Object.keys(fields).length > 0 &&
-        year >= 1000 &&
-        month >= 1 &&
-        month <= 12 &&
-        day >= 1 &&
-        day <= lastDay &&
-        hour <= 23 &&
-        minute <= 59 &&
-        second <= 59);
 }
 function instantFromFields(fields, timezone, reference) {
     var _a, _b, _c, _d, _e, _f, _g;

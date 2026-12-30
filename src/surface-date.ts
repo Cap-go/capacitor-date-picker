@@ -5,6 +5,7 @@ import {
   formatTimezone,
   inputTypeForMode,
   instantFromWallClock,
+  isValid,
   matchFormat,
   matchWallClock,
   pad,
@@ -91,22 +92,6 @@ export function fromInputValue(value: string, options: SurfaceDateOptions, refer
 /** Formats a selection the way the native pickers emit it. */
 export function formatSurfaceDate(date: Date, options: SurfaceDateOptions): string {
   return formatDate(date, { format: options.format || DEFAULT_FORMAT, timezone: options.timezone });
-}
-
-function isValid(fields: Partial<DateParts>): boolean {
-  const { year = 2000, month = 1, day = 1, hour = 0, minute = 0, second = 0 } = fields;
-  const lastDay = new Date(Date.UTC(year, month, 0)).getUTCDate();
-  return (
-    Object.keys(fields).length > 0 &&
-    year >= 1000 &&
-    month >= 1 &&
-    month <= 12 &&
-    day >= 1 &&
-    day <= lastDay &&
-    hour <= 23 &&
-    minute <= 59 &&
-    second <= 59
-  );
 }
 
 function instantFromFields(fields: Partial<DateParts>, timezone: string | undefined, reference: Date): Date {

@@ -106,16 +106,17 @@ function parseDate(
     return instant;
   }
 
+  // Before generic parsing, which reads 03/05/2026 as March 5 whatever the format says.
+  const fromFormat = parseByFormat(value, format, timezone);
+  if (fromFormat !== null) {
+    return fromFormat;
+  }
+
   const native = new Date(value);
   // Without an offset the engine would read the device timezone instead of the configured one.
   const isInstant = !timezone || /(Z|GMT|UTC|[+-]\d{2}:?\d{2})$/i.test(value);
   if (!Number.isNaN(native.getTime()) && isInstant && !isDateOnly(value, mode)) {
     return native;
-  }
-
-  const fromFormat = parseByFormat(value, format, timezone);
-  if (fromFormat !== null) {
-    return fromFormat;
   }
 
   if (/^\d{4}-\d{2}-\d{2}$/.test(value)) {
@@ -150,7 +151,7 @@ export function parseInstant(value: string): Date | null {
 
 function parseByFormat(value: string, format: string, timezone: string | undefined): Date | null {
   const matched = matchFormat(value, format);
-  if (matched === null) {
+  if (matched === null || !isValid(matched)) {
     return null;
   }
 
@@ -224,6 +225,23 @@ export function matchFormat(value: string, format: string): Partial<DateParts> |
   });
 
   return parts;
+}
+
+/** Whether the fields name a real calendar date and time. */
+export function isValid(fields: Partial<DateParts>): boolean {
+  const { year = 2000, month = 1, day = 1, hour = 0, minute = 0, second = 0 } = fields;
+  const lastDay = new Date(Date.UTC(year, month, 0)).getUTCDate();
+  return (
+    Object.keys(fields).length > 0 &&
+    year >= 1000 &&
+    month >= 1 &&
+    month <= 12 &&
+    day >= 1 &&
+    day <= lastDay &&
+    hour <= 23 &&
+    minute <= 59 &&
+    second <= 59
+  );
 }
 
 /** Reads an ISO-like date and/or time without an offset, or returns null when it does not match. */

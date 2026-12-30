@@ -83,13 +83,14 @@ test('keeps date-only values on their day when a DST change skips midnight', () 
 });
 
 describe.each(['Asia/Kolkata', 'America/New_York', 'GMT+05:30'])('formats ending in a literal Z in %s', (timezone) => {
-  const instant = Date.parse('2026-05-27T12:00:00.000Z');
-
   test.each([
     [DEFAULT_FORMAT, '2026-05-27T12:00:00.000Z'],
     ["yyyy-MM-dd'T'HH:mm:ss'Z'", '2026-05-27T12:00:00Z'],
     ["dd/MM/yyyy HH:mm'Z'", '27/05/2026 12:00Z'],
-  ])('%s emits UTC and round-trips', (format, expected) => {
+    // Generic Date parsing would read this one as March 5.
+    ["dd/MM/yyyy HH:mm'Z'", '03/05/2026 12:00Z', '2026-05-03T12:00:00.000Z'],
+  ])('%s emits %s and round-trips', (format, expected, iso = '2026-05-27T12:00:00.000Z') => {
+    const instant = Date.parse(iso);
     const options = { format, timezone };
     const local = toInputValue(new Date(instant), 'dateAndTime', timezone);
     const picked = fromInputValue(local, options, new Date(0));
@@ -108,4 +109,16 @@ describe.each(['Asia/Kolkata', 'America/New_York', 'GMT+05:30'])('formats ending
     expect(formatDate(picked, { format: "yyyy-MM-dd'Z'", timezone })).toBe(`${day}Z`);
     expect(formatDate(picked, { format: "HH:mm'Z'", timezone })).toBe(`${time}Z`);
   });
+});
+
+test('the modal picker reads the configured format before generic parsing', () => {
+  const format = "dd/MM/yyyy HH:mm'Z'";
+  const options = { mode: 'dateAndTime', format, timezone: 'Asia/Kolkata' };
+  expect(inputValue({ ...options, date: '03/05/2026 12:00Z' })).toBe('2026-05-03T17:30');
+  expect(minMaxValue('03/05/2026 12:00Z', 'dateAndTime', format, 'Asia/Kolkata')).toBe('2026-05-03T17:30');
+  expect(inputValue({ mode: 'dateAndTime', format: 'dd/MM/yyyy HH:mm', date: '03/05/2026 12:00' })).toBe(
+    '2026-05-03T12:00',
+  );
+  // Fields that are out of range for the format fall back instead of rolling over to another month.
+  expect(inputValue({ ...options, date: '05/27/2026 12:00Z' })).toBe('2026-05-27T17:30');
 });
