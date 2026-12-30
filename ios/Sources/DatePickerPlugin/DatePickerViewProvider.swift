@@ -52,7 +52,7 @@ final class DatePickerSurfaceView: UIView {
             return false
         }
         options.date = parsed
-        picker.setDate(parsed, animated: false)
+        showSelection()
         setNeedsLayout()
         layoutIfNeeded()
         onVisualChange?()
@@ -97,13 +97,40 @@ final class DatePickerSurfaceView: UIView {
         picker.minuteInterval = options.minuteStep
         picker.minimumDate = options.min
         picker.maximumDate = options.max
-        if let date = options.date {
-            picker.setDate(date, animated: false)
-        }
 
         applyMode()
         applyStyle()
+        // The mode decides whether the selection is a date or a countdown duration.
+        showSelection()
         applyTheme()
+    }
+
+    private func showSelection() {
+        guard let date = options.date else {
+            return
+        }
+        guard options.mode == "countDownTimer" else {
+            picker.setDate(date, animated: false)
+            return
+        }
+        let time = selectionCalendar.dateComponents([.hour, .minute], from: date)
+        picker.countDownDuration = TimeInterval((time.hour ?? 0) * 3600 + (time.minute ?? 0) * 60)
+    }
+
+    /// The picker selection as a date. A countdown duration becomes that time of day on the selected day.
+    private func currentSelection() -> Date {
+        guard options.mode == "countDownTimer" else {
+            return picker.date
+        }
+        let minutes = Int(picker.countDownDuration) / 60
+        let day = options.date ?? Date()
+        return selectionCalendar.date(bySettingHour: minutes / 60, minute: minutes % 60, second: 0, of: day) ?? day
+    }
+
+    private var selectionCalendar: Calendar {
+        var calendar = Calendar(identifier: .gregorian)
+        calendar.timeZone = options.timeZoneValue
+        return calendar
     }
 
     private func applyMode() {
@@ -167,9 +194,10 @@ final class DatePickerSurfaceView: UIView {
         return options.localeValue
     }
 
-    @objc private func handleValueChanged() {
-        options.date = picker.date
-        onDateChange?(picker.date, options)
+    @objc func handleValueChanged() {
+        let selected = currentSelection()
+        options.date = selected
+        onDateChange?(selected, options)
         onVisualChange?()
     }
 }

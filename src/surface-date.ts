@@ -3,7 +3,9 @@ import {
   type DateParts,
   formatDate,
   inputTypeForMode,
+  instantFromWallClock,
   matchFormat,
+  matchWallClock,
   pad,
   partsFromDate,
 } from './date-format';
@@ -79,28 +81,6 @@ export function formatSurfaceDate(date: Date, options: SurfaceDateOptions): stri
   return formatDate(date, { format: options.format || DEFAULT_FORMAT, timezone: options.timezone });
 }
 
-function matchWallClock(value: string): Partial<DateParts> | null {
-  const match =
-    /^(?:(\d{4,})-(\d{2})(?:-(\d{2}))?)?(?:(?:^|T| )(\d{2}):(\d{2})(?::(\d{2})(?:\.(\d{1,3})\d*)?)?)?$/.exec(value);
-  if (match === null) {
-    return null;
-  }
-  const [, year, month, day, hour, minute, second, fraction] = match;
-  const fields: Partial<DateParts> = {};
-  if (year !== undefined) {
-    fields.year = Number(year);
-    fields.month = Number(month);
-    fields.day = Number(day ?? 1);
-  }
-  if (hour !== undefined) {
-    fields.hour = Number(hour);
-    fields.minute = Number(minute);
-    fields.second = Number(second ?? 0);
-    fields.millisecond = Number((fraction ?? '0').padEnd(3, '0'));
-  }
-  return fields;
-}
-
 function isValid(fields: Partial<DateParts>): boolean {
   const { year = 2000, month = 1, day = 1, hour = 0, minute = 0, second = 0 } = fields;
   const lastDay = new Date(Date.UTC(year, month, 0)).getUTCDate();
@@ -131,15 +111,5 @@ function instantFromFields(fields: Partial<DateParts>, timezone: string | undefi
     millisecond: fields.millisecond ?? 0,
   };
 
-  const wallClock = utcFromParts(parts);
-  let instant = wallClock;
-  // The second pass corrects the offset when the first guess lands across a DST change.
-  for (let pass = 0; pass < 2; pass += 1) {
-    instant += wallClock - utcFromParts(partsFromDate(new Date(instant), timezone));
-  }
-  return new Date(instant);
-}
-
-function utcFromParts(parts: DateParts): number {
-  return Date.UTC(parts.year, parts.month - 1, parts.day, parts.hour, parts.minute, parts.second, parts.millisecond);
+  return instantFromWallClock(parts, timezone);
 }

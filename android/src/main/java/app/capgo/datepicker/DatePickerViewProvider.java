@@ -41,7 +41,10 @@ public final class DatePickerViewProvider implements NativeViewProvider {
     }
 
     private final BaseOptionsSupplier baseOptionsSupplier;
-    private final OnDateChangeListener onDateChangeListener;
+
+    @Nullable
+    private volatile OnDateChangeListener onDateChangeListener;
+
     private final ConcurrentHashMap<String, DatePickerSurfaceView> activeViews = new ConcurrentHashMap<>();
 
     public DatePickerViewProvider(@NonNull BaseOptionsSupplier baseOptionsSupplier, @Nullable OnDateChangeListener onDateChangeListener) {
@@ -59,7 +62,7 @@ public final class DatePickerViewProvider implements NativeViewProvider {
     @Override
     public View createView(@NonNull Context context, @NonNull String surfaceId, @NonNull Map<String, String> options) {
         DatePickerOptions resolved = baseOptionsSupplier.get().copyWithSurfaceOptions(options);
-        DatePickerSurfaceView view = new DatePickerSurfaceView(context, surfaceId, resolved, onDateChangeListener);
+        DatePickerSurfaceView view = new DatePickerSurfaceView(context, surfaceId, resolved, this::dispatchDateChange);
         activeViews.put(surfaceId, view);
         return view;
     }
@@ -67,6 +70,23 @@ public final class DatePickerViewProvider implements NativeViewProvider {
     @Override
     public void destroyView(@NonNull String surfaceId, @NonNull View view) {
         activeViews.remove(surfaceId);
+    }
+
+    private void dispatchDateChange(@NonNull String surfaceId, @NonNull String formattedValue, long timestampMs) {
+        OnDateChangeListener listener = onDateChangeListener;
+        if (listener != null) {
+            listener.onDateChanged(surfaceId, formattedValue, timestampMs);
+        }
+    }
+
+    /** Drops the listener and the views, which hold the Activity context, when the owning plugin is destroyed. */
+    void detach() {
+        onDateChangeListener = null;
+        activeViews.clear();
+    }
+
+    boolean isDetached() {
+        return onDateChangeListener == null && activeViews.isEmpty();
     }
 
     @Nullable

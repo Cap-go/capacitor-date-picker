@@ -1,9 +1,14 @@
 package app.capgo.datepicker;
 
 import static org.junit.Assert.assertEquals;
+import static org.junit.Assert.assertFalse;
+import static org.junit.Assert.assertNotEquals;
 import static org.junit.Assert.assertNotNull;
 import static org.junit.Assert.assertTrue;
 
+import java.lang.ref.WeakReference;
+import java.lang.reflect.Field;
+import java.lang.reflect.Modifier;
 import java.util.HashMap;
 import java.util.Map;
 import org.junit.Test;
@@ -42,5 +47,34 @@ public class DatePickerSurfaceOptionsTest {
 
         assertEquals("date-picker-view", provider.getViewType());
         assertEquals("date-picker", DatePickerSurfaceProducer.PRODUCER_TYPE);
+    }
+
+    @Test
+    public void registeredProviderDoesNotRetainThePlugin() throws IllegalAccessException {
+        DatePickerViewProvider provider = DatePickerPlugin.createViewProvider(new DatePickerOptions(), new WeakReference<>(null));
+
+        for (Field holder : DatePickerViewProvider.class.getDeclaredFields()) {
+            if (Modifier.isStatic(holder.getModifiers())) {
+                continue;
+            }
+            holder.setAccessible(true);
+            Object value = holder.get(provider);
+            if (value == null || !value.getClass().getName().contains("DatePickerPlugin")) {
+                continue;
+            }
+            for (Field captured : value.getClass().getDeclaredFields()) {
+                assertNotEquals(DatePickerPlugin.class, captured.getType());
+            }
+        }
+    }
+
+    @Test
+    public void detachDropsTheListener() {
+        DatePickerViewProvider provider = new DatePickerViewProvider(DatePickerOptions::new, (surfaceId, value, timestamp) -> {});
+        assertFalse(provider.isDetached());
+
+        provider.detach();
+
+        assertTrue(provider.isDetached());
     }
 }

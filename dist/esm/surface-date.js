@@ -1,4 +1,4 @@
-import { DEFAULT_FORMAT, formatDate, inputTypeForMode, matchFormat, pad, partsFromDate, } from './date-format';
+import { DEFAULT_FORMAT, formatDate, inputTypeForMode, instantFromWallClock, matchFormat, matchWallClock, pad, partsFromDate, } from './date-format';
 /**
  * Parses a configured surface date, min or max. The explicit `format` wins, then ISO values.
  * Values without an offset are wall-clock times in the configured timezone, and time-only values
@@ -52,26 +52,6 @@ export function fromInputValue(value, options, reference) {
 export function formatSurfaceDate(date, options) {
     return formatDate(date, { format: options.format || DEFAULT_FORMAT, timezone: options.timezone });
 }
-function matchWallClock(value) {
-    const match = /^(?:(\d{4,})-(\d{2})(?:-(\d{2}))?)?(?:(?:^|T| )(\d{2}):(\d{2})(?::(\d{2})(?:\.(\d{1,3})\d*)?)?)?$/.exec(value);
-    if (match === null) {
-        return null;
-    }
-    const [, year, month, day, hour, minute, second, fraction] = match;
-    const fields = {};
-    if (year !== undefined) {
-        fields.year = Number(year);
-        fields.month = Number(month);
-        fields.day = Number(day !== null && day !== void 0 ? day : 1);
-    }
-    if (hour !== undefined) {
-        fields.hour = Number(hour);
-        fields.minute = Number(minute);
-        fields.second = Number(second !== null && second !== void 0 ? second : 0);
-        fields.millisecond = Number((fraction !== null && fraction !== void 0 ? fraction : '0').padEnd(3, '0'));
-    }
-    return fields;
-}
 function isValid(fields) {
     const { year = 2000, month = 1, day = 1, hour = 0, minute = 0, second = 0 } = fields;
     const lastDay = new Date(Date.UTC(year, month, 0)).getUTCDate();
@@ -99,15 +79,6 @@ function instantFromFields(fields, timezone, reference) {
         second: (_f = fields.second) !== null && _f !== void 0 ? _f : 0,
         millisecond: (_g = fields.millisecond) !== null && _g !== void 0 ? _g : 0,
     };
-    const wallClock = utcFromParts(parts);
-    let instant = wallClock;
-    // The second pass corrects the offset when the first guess lands across a DST change.
-    for (let pass = 0; pass < 2; pass += 1) {
-        instant += wallClock - utcFromParts(partsFromDate(new Date(instant), timezone));
-    }
-    return new Date(instant);
-}
-function utcFromParts(parts) {
-    return Date.UTC(parts.year, parts.month - 1, parts.day, parts.hour, parts.minute, parts.second, parts.millisecond);
+    return instantFromWallClock(parts, timezone);
 }
 //# sourceMappingURL=surface-date.js.map

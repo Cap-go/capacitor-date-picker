@@ -1,0 +1,46 @@
+import { describe, expect, test } from 'bun:test';
+
+import { dateFromInput, formatDate, inputValue, minMaxValue } from '../src/date-format';
+import { formatSurfaceDate, fromInputValue, parseSurfaceDate, toInputValue } from '../src/surface-date';
+
+const NOON = '2026-05-27T12:00:00Z';
+const FORMAT = "yyyy-MM-dd'T'HH:mm";
+
+describe('fixed GMT/UTC offsets', () => {
+  test.each([
+    ['GMT+05:30', '17:30'],
+    ['UTC+05:30', '17:30'],
+    ['GMT+0530', '17:30'],
+    ['GMT-04:00', '08:00'],
+    ['GMT-4', '08:00'],
+    ['UTC', '12:00'],
+    ['Asia/Kolkata', '17:30'],
+  ])('%s displays and reads back the same instant', (timezone, time) => {
+    const instant = parseSurfaceDate(NOON, { timezone });
+    const value = toInputValue(instant, 'dateAndTime', timezone);
+
+    expect(value).toBe(`2026-05-27T${time}`);
+    expect(formatSurfaceDate(instant, { timezone, format: FORMAT })).toBe(value);
+    expect(fromInputValue(value, { timezone }, new Date(0)).getTime()).toBe(Date.parse(NOON));
+    expect(parseSurfaceDate(value, { timezone }).getTime()).toBe(Date.parse(NOON));
+  });
+
+  test.each(['GMT+05:30', 'GMT-04:00', 'America/New_York'])('modal picker round-trips in %s', (timezone) => {
+    const options = { date: NOON, mode: 'dateAndTime', format: FORMAT, timezone };
+    const value = inputValue(options);
+    const picked = dateFromInput(value, 'dateAndTime', timezone);
+
+    expect(picked.getTime()).toBe(Date.parse(NOON));
+    expect(formatDate(picked, options)).toBe(value);
+    expect(minMaxValue(NOON, 'dateAndTime', FORMAT, timezone)).toBe(value);
+    // A value without an offset is already wall-clock time in the configured timezone.
+    expect(inputValue({ ...options, date: '2026-05-27T09:15' })).toBe('2026-05-27T09:15');
+    expect(inputValue({ ...options, date: '2026-05-27', mode: 'date' })).toBe('2026-05-27');
+    expect(formatDate(dateFromInput('10:45', 'time', timezone), { format: 'HH:mm', timezone })).toBe('10:45');
+  });
+
+  test('crosses the date line', () => {
+    expect(toInputValue(new Date('2026-05-27T20:00:00Z'), 'date', 'GMT+05:30')).toBe('2026-05-28');
+    expect(toInputValue(new Date('2026-05-27T02:00:00Z'), 'date', 'GMT-04:00')).toBe('2026-05-26');
+  });
+});

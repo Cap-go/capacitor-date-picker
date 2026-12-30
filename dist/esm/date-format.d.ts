@@ -14,11 +14,16 @@ export declare function inputValue(options: DatePickerOptions & {
     mode: DatePickerMode;
     format: string;
 }): string;
-export declare function minMaxValue(value: string | undefined, mode: DatePickerMode, format: string): string;
+export declare function minMaxValue(value: string | undefined, mode: DatePickerMode, format: string, timezone?: string): string;
 export declare function stepValue(options: DatePickerOptions): string;
-export declare function dateFromInput(value: string, mode: DatePickerMode): Date | null;
+/** Reads an HTML input value as wall-clock time in `timezone`, the inverse of `inputValue`. */
+export declare function dateFromInput(value: string, mode: DatePickerMode, timezone?: string): Date | null;
+/** Converts wall-clock fields in `timezone` (or the device timezone) to an instant. */
+export declare function instantFromWallClock(parts: DateParts, timezone: string | undefined): Date;
 /** Reads the fields named by `format` from `value`, or returns null when it does not match. */
 export declare function matchFormat(value: string, format: string): Partial<DateParts> | null;
+/** Reads an ISO-like date and/or time without an offset, or returns null when it does not match. */
+export declare function matchWallClock(value: string): Partial<DateParts> | null;
 export declare function formatDate(date: Date, options: DatePickerOptions & {
     format: string;
 }): string;

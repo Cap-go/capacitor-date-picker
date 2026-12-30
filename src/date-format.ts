@@ -26,7 +26,7 @@ export function inputTypeForMode(mode: DatePickerMode): string {
 }
 
 export function inputValue(options: DatePickerOptions & { mode: DatePickerMode; format: string }): string {
-  const date = parseDate(options.date, options.format, options.mode) ?? new Date();
+  const date = parseDate(options.date, options.format, options.mode, options.timezone) ?? new Date();
   const parts = partsFromDate(date, options.timezone);
 
   if (options.mode === 'time' || options.mode === 'countDownTimer') {
@@ -41,11 +41,16 @@ export function inputValue(options: DatePickerOptions & { mode: DatePickerMode; 
   return `${parts.year}-${pad(parts.month)}-${pad(parts.day)}T${pad(parts.hour)}:${pad(parts.minute)}`;
 }
 
-export function minMaxValue(value: string | undefined, mode: DatePickerMode, format: string): string {
+export function minMaxValue(
+  value: string | undefined,
+  mode: DatePickerMode,
+  format: string,
+  timezone?: string,
+): string {
   if (value === undefined) {
     return '';
   }
-  return inputValue({ date: value, mode, format });
+  return inputValue({ date: value, mode, format, timezone });
 }
 
 export function stepValue(options: DatePickerOptions): string {
@@ -56,9 +61,18 @@ export function stepValue(options: DatePickerOptions): string {
   return '60';
 }
 
-export function dateFromInput(value: string, mode: DatePickerMode): Date | null {
+/** Reads an HTML input value as wall-clock time in `timezone`, the inverse of `inputValue`. */
+export function dateFromInput(value: string, mode: DatePickerMode, timezone?: string): Date | null {
   if (value.length === 0) {
     return null;
+  }
+  if (timezone) {
+    const fields = matchWallClock(value);
+    if (fields === null) {
+      return null;
+    }
+    const today = partsFromDate(new Date(), timezone);
+    return instantFromWallClock({ ...today, hour: 12, minute: 0, second: 0, millisecond: 0, ...fields }, timezone);
   }
   if (mode === 'time' || mode === 'countDownTimer') {
     const [hour = '0', minute = '0', second = '0'] = value.split(':');
@@ -77,37 +91,69 @@ export function dateFromInput(value: string, mode: DatePickerMode): Date | null 
   return new Date(value);
 }
 
-function parseDate(value: string | undefined, format: string, mode: DatePickerMode): Date | null {
+function parseDate(
+  value: string | undefined,
+  format: string,
+  mode: DatePickerMode,
+  timezone: string | undefined,
+): Date | null {
   if (value === undefined || value.length === 0) {
     return null;
   }
 
   const native = new Date(value);
-  if (!Number.isNaN(native.getTime()) && !isDateOnly(value, mode)) {
+  // Without an offset the engine would read the device timezone instead of the configured one.
+  const isInstant = !timezone || /(Z|GMT|UTC|[+-]\d{2}:?\d{2})$/i.test(value);
+  if (!Number.isNaN(native.getTime()) && isInstant && !isDateOnly(value, mode)) {
     return native;
   }
 
-  const fromFormat = parseByFormat(value, format);
+  const fromFormat = parseByFormat(value, format, timezone);
   if (fromFormat !== null) {
     return fromFormat;
   }
 
   if (/^\d{4}-\d{2}-\d{2}$/.test(value)) {
     const [year, month, day] = value.split('-').map(Number);
-    return new Date(year, month - 1, day, 12, 0, 0, 0);
+    return instantFromWallClock({ year, month, day, hour: 12, minute: 0, second: 0, millisecond: 0 }, timezone);
+  }
+
+  if (timezone) {
+    const { year, month, day, hour = 0, minute = 0, second = 0, millisecond = 0 } = matchWallClock(value) ?? {};
+    if (year !== undefined && month !== undefined && day !== undefined) {
+      return instantFromWallClock({ year, month, day, hour, minute, second, millisecond }, timezone);
+    }
   }
 
   return Number.isNaN(native.getTime()) ? null : native;
 }
 
-function parseByFormat(value: string, format: string): Date | null {
+function parseByFormat(value: string, format: string, timezone: string | undefined): Date | null {
   const matched = matchFormat(value, format);
   if (matched === null) {
     return null;
   }
 
   const parts: DateParts = { year: 1970, month: 1, day: 1, hour: 0, minute: 0, second: 0, millisecond: 0, ...matched };
-  return new Date(parts.year, parts.month - 1, parts.day, parts.hour, parts.minute, parts.second, parts.millisecond);
+  return instantFromWallClock(parts, timezone);
+}
+
+/** Converts wall-clock fields in `timezone` (or the device timezone) to an instant. */
+export function instantFromWallClock(parts: DateParts, timezone: string | undefined): Date {
+  if (!timezone) {
+    return new Date(parts.year, parts.month - 1, parts.day, parts.hour, parts.minute, parts.second, parts.millisecond);
+  }
+  const wallClock = utcFromParts(parts);
+  let instant = wallClock;
+  // The second pass corrects the offset when the first guess lands across a DST change.
+  for (let pass = 0; pass < 2; pass += 1) {
+    instant += wallClock - utcFromParts(partsFromDate(new Date(instant), timezone));
+  }
+  return new Date(instant);
+}
+
+function utcFromParts(parts: DateParts): number {
+  return Date.UTC(parts.year, parts.month - 1, parts.day, parts.hour, parts.minute, parts.second, parts.millisecond);
 }
 
 /** Reads the fields named by `format` from `value`, or returns null when it does not match. */
@@ -149,6 +195,29 @@ export function matchFormat(value: string, format: string): Partial<DateParts> |
   return parts;
 }
 
+/** Reads an ISO-like date and/or time without an offset, or returns null when it does not match. */
+export function matchWallClock(value: string): Partial<DateParts> | null {
+  const match =
+    /^(?:(\d{4,})-(\d{2})(?:-(\d{2}))?)?(?:(?:^|T| )(\d{2}):(\d{2})(?::(\d{2})(?:\.(\d{1,3})\d*)?)?)?$/.exec(value);
+  if (match === null) {
+    return null;
+  }
+  const [, year, month, day, hour, minute, second, fraction] = match;
+  const fields: Partial<DateParts> = {};
+  if (year !== undefined) {
+    fields.year = Number(year);
+    fields.month = Number(month);
+    fields.day = Number(day ?? 1);
+  }
+  if (hour !== undefined) {
+    fields.hour = Number(hour);
+    fields.minute = Number(minute);
+    fields.second = Number(second ?? 0);
+    fields.millisecond = Number((fraction ?? '0').padEnd(3, '0'));
+  }
+  return fields;
+}
+
 export function formatDate(date: Date, options: DatePickerOptions & { format: string }): string {
   const parts = partsFromDate(date, options.timezone);
   const replacements: Record<string, string> = {
@@ -164,8 +233,31 @@ export function formatDate(date: Date, options: DatePickerOptions & { format: st
   return normalizeFormat(options.format).replace(/yyyy|MM|dd|HH|mm|ss|SSS/g, (token) => replacements[token]);
 }
 
+/** Offset in minutes of a fixed `GMT±HH[:MM]` / `UTC±HH[:MM]` timezone, which `Intl` rejects. */
+function fixedOffsetMinutes(timezone: string): number | null {
+  const match = /^(?:GMT|UTC)([+-])(\d{1,2})(?::?([0-5]\d))?$/i.exec(timezone);
+  if (match === null || Number(match[2]) > 23) {
+    return null;
+  }
+  const minutes = Number(match[2]) * 60 + Number(match[3] ?? 0);
+  return match[1] === '-' ? -minutes : minutes;
+}
+
 export function partsFromDate(date: Date, timezone?: string): DateParts {
   if (timezone !== undefined && timezone.length > 0) {
+    const offset = fixedOffsetMinutes(timezone);
+    if (offset !== null) {
+      const shifted = new Date(date.getTime() + offset * 60_000);
+      return {
+        year: shifted.getUTCFullYear(),
+        month: shifted.getUTCMonth() + 1,
+        day: shifted.getUTCDate(),
+        hour: shifted.getUTCHours(),
+        minute: shifted.getUTCMinutes(),
+        second: shifted.getUTCSeconds(),
+        millisecond: shifted.getUTCMilliseconds(),
+      };
+    }
     try {
       const formatter = new Intl.DateTimeFormat('en-US', {
         timeZone: timezone,

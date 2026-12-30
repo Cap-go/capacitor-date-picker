@@ -135,7 +135,9 @@ class DatePickerTests: XCTestCase {
         XCTAssertNotNil(surfaceView.picker.minimumDate)
         XCTAssertNotNil(surfaceView.picker.maximumDate)
 
-        surfaceView.picker.sendActions(for: .valueChanged)
+        // UIControl.sendActions needs a running UIApplication, which a package test bundle does not have.
+        XCTAssertEqual(["handleValueChanged"], surfaceView.picker.actions(forTarget: surfaceView, forControlEvent: .valueChanged))
+        surfaceView.handleValueChanged()
         XCTAssertEqual("dp-1", emittedSurfaceId)
         XCTAssertEqual("2026-05-27", emittedValue)
 
@@ -156,6 +158,32 @@ class DatePickerTests: XCTestCase {
             XCTAssertEqual(.countDownTimer, picker?.datePickerMode)
             XCTAssertEqual(.wheels, picker?.preferredDatePickerStyle)
         }
+    }
+
+    @MainActor
+    func testCountdownSurfaceUsesAndEmitsTheDuration() throws {
+        let provider = DatePickerViewProvider()
+        var emittedValue: String?
+        provider.onDateChange = { _, date, options in
+            emittedValue = DateParser.format(date, options: options)
+        }
+        let created = provider.createView(surfaceId: "dp-duration", options: [
+            "mode": "countDownTimer",
+            "format": "HH:mm",
+            "timezone": "GMT+05:30",
+            "date": "01:30"
+        ])
+        let view = try XCTUnwrap(created as? DatePickerSurfaceView)
+        XCTAssertEqual(90 * 60, view.picker.countDownDuration)
+
+        view.picker.countDownDuration = 135 * 60
+        view.handleValueChanged()
+        XCTAssertEqual("02:15", emittedValue)
+
+        XCTAssertTrue(view.setDate(string: "01:30"))
+        XCTAssertEqual(90 * 60, view.picker.countDownDuration)
+        view.handleValueChanged()
+        XCTAssertEqual("01:30", emittedValue)
     }
 
     @MainActor

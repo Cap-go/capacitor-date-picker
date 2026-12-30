@@ -93,7 +93,7 @@ export class DatePickerWeb extends WebPlugin implements DatePickerPlugin {
 
       actions.cancel.addEventListener('click', () => close(null));
       actions.done.addEventListener('click', () => {
-        const date = dateFromInput(input.value, normalized.mode);
+        const date = dateFromInput(input.value, normalized.mode, normalized.timezone);
         close(date === null ? null : formatDate(date, normalized));
       });
 
@@ -126,8 +126,8 @@ export class DatePickerWeb extends WebPlugin implements DatePickerPlugin {
 
       actions.cancel.addEventListener('click', () => close(emptyRange()));
       actions.done.addEventListener('click', () => {
-        const startDate = dateFromInput(start.value, 'date');
-        const endDate = dateFromInput(end.value, 'date');
+        const startDate = dateFromInput(start.value, 'date', normalized.timezone);
+        const endDate = dateFromInput(end.value, 'date', normalized.timezone);
         const startValue = startDate === null ? null : formatDate(startDate, normalized);
         const endValue = endDate === null ? null : formatDate(endDate, normalized);
         close({
@@ -365,8 +365,8 @@ function createInput(options: DatePickerOptions & { mode: DatePickerMode; format
   const input = document.createElement('input') as PickerInput;
   input.type = inputTypeForMode(options.mode);
   input.value = inputValue(options);
-  input.min = minMaxValue(options.min, options.mode, options.format);
-  input.max = minMaxValue(options.max, options.mode, options.format);
+  input.min = minMaxValue(options.min, options.mode, options.format, options.timezone);
+  input.max = minMaxValue(options.max, options.mode, options.format, options.timezone);
   input.step = stepValue(options);
   input.className = 'capgo-dp-input';
   return input;

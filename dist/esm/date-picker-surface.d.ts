@@ -1,4 +1,4 @@
-import { type NativeSurfaceClientOptions, type NativeViewPlacement, type SendSurfaceCommandResult } from '@capgo/capacitor-native-surface';
+import type { NativeSurfaceClientOptions, NativeViewPlacement, SendSurfaceCommandResult } from '@capgo/capacitor-native-surface';
 import type { DatePickerChangeEvent, DatePickerIosStyle, DatePickerSurfaceMode, DatePickerSurfacePickerMode, DatePickerTheme } from './definitions';
 /**
  * Dynamic picker options that can be applied when creating or updating a `DatePickerSurface`.
@@ -118,6 +118,7 @@ export declare class DatePickerSurface {
      * or mounts a web preview fallback when running outside a native runtime.
      */
     start(): Promise<void>;
+    private startWeb;
     private startNative;
     private createNativeResources;
     /**
@@ -151,6 +152,7 @@ export declare class DatePickerSurface {
      */
     sendCommand(command: string, payload?: Record<string, string>): Promise<SendSurfaceCommandResult>;
     private startWebFallback;
+    private matchesMinuteStep;
     private selectedDate;
     private configureWebInput;
     private drawWebCanvasFallback;

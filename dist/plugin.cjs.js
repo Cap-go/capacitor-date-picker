@@ -1,7 +1,6 @@
 'use strict';
 
 var core = require('@capacitor/core');
-var capacitorNativeSurface = require('@capgo/capacitor-native-surface');
 
 const DatePicker = core.registerPlugin('DatePicker', {
     web: () => Promise.resolve().then(function () { return web; }).then((m) => new m.DatePickerWeb()),
@@ -22,7 +21,7 @@ function inputTypeForMode(mode) {
 }
 function inputValue(options) {
     var _a;
-    const date = (_a = parseDate(options.date, options.format, options.mode)) !== null && _a !== void 0 ? _a : new Date();
+    const date = (_a = parseDate(options.date, options.format, options.mode, options.timezone)) !== null && _a !== void 0 ? _a : new Date();
     const parts = partsFromDate(date, options.timezone);
     if (options.mode === 'time' || options.mode === 'countDownTimer') {
         return `${pad(parts.hour)}:${pad(parts.minute)}`;
@@ -35,11 +34,11 @@ function inputValue(options) {
     }
     return `${parts.year}-${pad(parts.month)}-${pad(parts.day)}T${pad(parts.hour)}:${pad(parts.minute)}`;
 }
-function minMaxValue(value, mode, format) {
+function minMaxValue(value, mode, format, timezone) {
     if (value === undefined) {
         return '';
     }
-    return inputValue({ date: value, mode, format });
+    return inputValue({ date: value, mode, format, timezone });
 }
 function stepValue(options) {
     const minuteStep = sanitizeStep(options.minuteStep);
@@ -48,9 +47,18 @@ function stepValue(options) {
     }
     return '60';
 }
-function dateFromInput(value, mode) {
+/** Reads an HTML input value as wall-clock time in `timezone`, the inverse of `inputValue`. */
+function dateFromInput(value, mode, timezone) {
     if (value.length === 0) {
         return null;
+    }
+    if (timezone) {
+        const fields = matchWallClock(value);
+        if (fields === null) {
+            return null;
+        }
+        const today = partsFromDate(new Date(), timezone);
+        return instantFromWallClock(Object.assign(Object.assign(Object.assign({}, today), { hour: 12, minute: 0, second: 0, millisecond: 0 }), fields), timezone);
     }
     if (mode === 'time' || mode === 'countDownTimer') {
         const [hour = '0', minute = '0', second = '0'] = value.split(':');
@@ -68,31 +76,56 @@ function dateFromInput(value, mode) {
     }
     return new Date(value);
 }
-function parseDate(value, format, mode) {
+function parseDate(value, format, mode, timezone) {
+    var _a;
     if (value === undefined || value.length === 0) {
         return null;
     }
     const native = new Date(value);
-    if (!Number.isNaN(native.getTime()) && !isDateOnly(value, mode)) {
+    // Without an offset the engine would read the device timezone instead of the configured one.
+    const isInstant = !timezone || /(Z|GMT|UTC|[+-]\d{2}:?\d{2})$/i.test(value);
+    if (!Number.isNaN(native.getTime()) && isInstant && !isDateOnly(value, mode)) {
         return native;
     }
-    const fromFormat = parseByFormat(value, format);
+    const fromFormat = parseByFormat(value, format, timezone);
     if (fromFormat !== null) {
         return fromFormat;
     }
     if (/^\d{4}-\d{2}-\d{2}$/.test(value)) {
         const [year, month, day] = value.split('-').map(Number);
-        return new Date(year, month - 1, day, 12, 0, 0, 0);
+        return instantFromWallClock({ year, month, day, hour: 12, minute: 0, second: 0, millisecond: 0 }, timezone);
+    }
+    if (timezone) {
+        const { year, month, day, hour = 0, minute = 0, second = 0, millisecond = 0 } = (_a = matchWallClock(value)) !== null && _a !== void 0 ? _a : {};
+        if (year !== undefined && month !== undefined && day !== undefined) {
+            return instantFromWallClock({ year, month, day, hour, minute, second, millisecond }, timezone);
+        }
     }
     return Number.isNaN(native.getTime()) ? null : native;
 }
-function parseByFormat(value, format) {
+function parseByFormat(value, format, timezone) {
     const matched = matchFormat(value, format);
     if (matched === null) {
         return null;
     }
     const parts = Object.assign({ year: 1970, month: 1, day: 1, hour: 0, minute: 0, second: 0, millisecond: 0 }, matched);
-    return new Date(parts.year, parts.month - 1, parts.day, parts.hour, parts.minute, parts.second, parts.millisecond);
+    return instantFromWallClock(parts, timezone);
+}
+/** Converts wall-clock fields in `timezone` (or the device timezone) to an instant. */
+function instantFromWallClock(parts, timezone) {
+    if (!timezone) {
+        return new Date(parts.year, parts.month - 1, parts.day, parts.hour, parts.minute, parts.second, parts.millisecond);
+    }
+    const wallClock = utcFromParts(parts);
+    let instant = wallClock;
+    // The second pass corrects the offset when the first guess lands across a DST change.
+    for (let pass = 0; pass < 2; pass += 1) {
+        instant += wallClock - utcFromParts(partsFromDate(new Date(instant), timezone));
+    }
+    return new Date(instant);
+}
+function utcFromParts(parts) {
+    return Date.UTC(parts.year, parts.month - 1, parts.day, parts.hour, parts.minute, parts.second, parts.millisecond);
 }
 /** Reads the fields named by `format` from `value`, or returns null when it does not match. */
 function matchFormat(value, format) {
@@ -136,6 +169,27 @@ function matchFormat(value, format) {
     });
     return parts;
 }
+/** Reads an ISO-like date and/or time without an offset, or returns null when it does not match. */
+function matchWallClock(value) {
+    const match = /^(?:(\d{4,})-(\d{2})(?:-(\d{2}))?)?(?:(?:^|T| )(\d{2}):(\d{2})(?::(\d{2})(?:\.(\d{1,3})\d*)?)?)?$/.exec(value);
+    if (match === null) {
+        return null;
+    }
+    const [, year, month, day, hour, minute, second, fraction] = match;
+    const fields = {};
+    if (year !== undefined) {
+        fields.year = Number(year);
+        fields.month = Number(month);
+        fields.day = Number(day !== null && day !== void 0 ? day : 1);
+    }
+    if (hour !== undefined) {
+        fields.hour = Number(hour);
+        fields.minute = Number(minute);
+        fields.second = Number(second !== null && second !== void 0 ? second : 0);
+        fields.millisecond = Number((fraction !== null && fraction !== void 0 ? fraction : '0').padEnd(3, '0'));
+    }
+    return fields;
+}
 function formatDate(date, options) {
     const parts = partsFromDate(date, options.timezone);
     const replacements = {
@@ -149,8 +203,31 @@ function formatDate(date, options) {
     };
     return normalizeFormat(options.format).replace(/yyyy|MM|dd|HH|mm|ss|SSS/g, (token) => replacements[token]);
 }
+/** Offset in minutes of a fixed `GMT±HH[:MM]` / `UTC±HH[:MM]` timezone, which `Intl` rejects. */
+function fixedOffsetMinutes(timezone) {
+    var _a;
+    const match = /^(?:GMT|UTC)([+-])(\d{1,2})(?::?([0-5]\d))?$/i.exec(timezone);
+    if (match === null || Number(match[2]) > 23) {
+        return null;
+    }
+    const minutes = Number(match[2]) * 60 + Number((_a = match[3]) !== null && _a !== void 0 ? _a : 0);
+    return match[1] === '-' ? -minutes : minutes;
+}
 function partsFromDate(date, timezone) {
     if (timezone !== undefined && timezone.length > 0) {
+        const offset = fixedOffsetMinutes(timezone);
+        if (offset !== null) {
+            const shifted = new Date(date.getTime() + offset * 60000);
+            return {
+                year: shifted.getUTCFullYear(),
+                month: shifted.getUTCMonth() + 1,
+                day: shifted.getUTCDate(),
+                hour: shifted.getUTCHours(),
+                minute: shifted.getUTCMinutes(),
+                second: shifted.getUTCSeconds(),
+                millisecond: shifted.getUTCMilliseconds(),
+            };
+        }
         try {
             const formatter = new Intl.DateTimeFormat('en-US', {
                 timeZone: timezone,
@@ -266,26 +343,6 @@ function fromInputValue(value, options, reference) {
 function formatSurfaceDate(date, options) {
     return formatDate(date, { format: options.format || DEFAULT_FORMAT, timezone: options.timezone });
 }
-function matchWallClock(value) {
-    const match = /^(?:(\d{4,})-(\d{2})(?:-(\d{2}))?)?(?:(?:^|T| )(\d{2}):(\d{2})(?::(\d{2})(?:\.(\d{1,3})\d*)?)?)?$/.exec(value);
-    if (match === null) {
-        return null;
-    }
-    const [, year, month, day, hour, minute, second, fraction] = match;
-    const fields = {};
-    if (year !== undefined) {
-        fields.year = Number(year);
-        fields.month = Number(month);
-        fields.day = Number(day !== null && day !== void 0 ? day : 1);
-    }
-    if (hour !== undefined) {
-        fields.hour = Number(hour);
-        fields.minute = Number(minute);
-        fields.second = Number(second !== null && second !== void 0 ? second : 0);
-        fields.millisecond = Number((fraction !== null && fraction !== void 0 ? fraction : '0').padEnd(3, '0'));
-    }
-    return fields;
-}
 function isValid(fields) {
     const { year = 2000, month = 1, day = 1, hour = 0, minute = 0, second = 0 } = fields;
     const lastDay = new Date(Date.UTC(year, month, 0)).getUTCDate();
@@ -313,16 +370,7 @@ function instantFromFields(fields, timezone, reference) {
         second: (_f = fields.second) !== null && _f !== void 0 ? _f : 0,
         millisecond: (_g = fields.millisecond) !== null && _g !== void 0 ? _g : 0,
     };
-    const wallClock = utcFromParts(parts);
-    let instant = wallClock;
-    // The second pass corrects the offset when the first guess lands across a DST change.
-    for (let pass = 0; pass < 2; pass += 1) {
-        instant += wallClock - utcFromParts(partsFromDate(new Date(instant), timezone));
-    }
-    return new Date(instant);
-}
-function utcFromParts(parts) {
-    return Date.UTC(parts.year, parts.month - 1, parts.day, parts.hour, parts.minute, parts.second, parts.millisecond);
+    return instantFromWallClock(parts, timezone);
 }
 
 function serializePickerConfig(config) {
@@ -354,6 +402,26 @@ function serializePickerConfig(config) {
     if (config.fontColor !== undefined)
         payload.fontColor = config.fontColor;
     return payload;
+}
+/** Input values, `min` and `max` share one zero-padded format, so they compare as strings. */
+function isInRange({ type, value, min, max }) {
+    const afterMin = min === '' || value >= min;
+    const beforeMax = max === '' || value <= max;
+    // HTML lets a time range cross midnight.
+    return type === 'time' && min !== '' && max !== '' && min > max ? afterMin || beforeMax : afterMin && beforeMax;
+}
+/**
+ * Moves an input `min` up to the next minute step, because HTML uses `min` as the step base.
+ * Keeps it unchanged when no step fits before `max` or before the end of the day.
+ */
+function alignMinToStep(min, max, minuteStep) {
+    const match = /^(.*?)(\d{2}):(\d{2})$/.exec(min);
+    if (match === null)
+        return min;
+    const minute = Math.min(60, Math.ceil(Number(match[3]) / minuteStep) * minuteStep);
+    const hour = Number(match[2]) + Math.floor(minute / 60);
+    const aligned = `${match[1]}${pad(hour)}:${pad(minute % 60)}`;
+    return hour > 23 || (max !== '' && min <= max && aligned > max) ? min : aligned;
 }
 /**
  * Helper controller for embedding a native iOS `UIDatePicker` / Android `DatePicker`
@@ -404,7 +472,17 @@ class DatePickerSurface {
         }
         this.started = true;
         if (!core.Capacitor.isNativePlatform()) {
-            this.startWebFallback();
+            this.generation += 1;
+            const attempt = this.startWeb(this.generation, this.stopPromise);
+            this.startPromise = attempt;
+            try {
+                await attempt;
+            }
+            finally {
+                if (this.startPromise === attempt) {
+                    this.startPromise = null;
+                }
+            }
             return;
         }
         this.generation += 1;
@@ -417,6 +495,21 @@ class DatePickerSurface {
             if (this.startPromise === attempt) {
                 this.startPromise = null;
             }
+        }
+    }
+    async startWeb(generation, pendingStop) {
+        try {
+            await pendingStop;
+            if (generation !== this.generation)
+                return;
+            this.startWebFallback();
+        }
+        catch (error) {
+            await this.releaseResources();
+            if (generation === this.generation) {
+                this.started = false;
+            }
+            throw error;
         }
     }
     async startNative(generation, pendingStop) {
@@ -446,12 +539,14 @@ class DatePickerSurface {
                 (_b = (_a = this.options).onChange) === null || _b === void 0 ? void 0 : _b.call(_a, event);
             }
         });
+        // Loaded on demand: the module needs browser globals, and importing this package must work during SSR.
+        const { NativeSurfaceClient, NativeViewController } = await import('@capgo/capacitor-native-surface');
         // stop() waits for this startup and then releases whatever it created.
         if (generation !== this.generation)
             return;
         const nativeOptions = Object.assign(Object.assign({}, this.options.options), serializePickerConfig(this.config));
         if (this.mode === 'same-layer') {
-            this.viewController = new capacitorNativeSurface.NativeViewController(this.target, {
+            this.viewController = new NativeViewController(this.target, {
                 surfaceId: this.surfaceId,
                 viewType: 'date-picker-view',
                 placement: (_a = this.options.placement) !== null && _a !== void 0 ? _a : 'same-layer',
@@ -461,7 +556,7 @@ class DatePickerSurface {
             await this.viewController.mount();
             return;
         }
-        this.client = new capacitorNativeSurface.NativeSurfaceClient(this.target, Object.assign(Object.assign({}, this.options), { surfaceId: this.surfaceId, producer: 'date-picker', alpha: (_b = this.options.alpha) !== null && _b !== void 0 ? _b : true, options: nativeOptions }));
+        this.client = new NativeSurfaceClient(this.target, Object.assign(Object.assign({}, this.options), { surfaceId: this.surfaceId, producer: 'date-picker', alpha: (_b = this.options.alpha) !== null && _b !== void 0 ? _b : true, options: nativeOptions }));
         await this.client.start();
     }
     /**
@@ -594,15 +689,21 @@ class DatePickerSurface {
         input.style.border = '1px solid rgba(148, 163, 184, 0.45)';
         this.configureWebInput(input);
         input.addEventListener('change', () => {
-            var _a, _b, _c;
+            var _a, _b, _c, _d;
             if (!input.value)
                 return;
-            const selected = fromInputValue(input.value, this.config, (_a = this.selectedDate()) !== null && _a !== void 0 ? _a : new Date());
+            if (!input.checkValidity() || !isInRange(input) || !this.matchesMinuteStep(input)) {
+                // Restore last valid value so the visible input stays within min/max/minuteStep bounds.
+                const current = this.selectedDate();
+                input.value = current ? toInputValue(current, (_a = this.config.pickerMode) !== null && _a !== void 0 ? _a : 'date', this.config.timezone) : '';
+                return;
+            }
+            const selected = fromInputValue(input.value, this.config, (_b = this.selectedDate()) !== null && _b !== void 0 ? _b : new Date());
             if (selected === null)
                 return;
             this.config.date = selected.toISOString();
             this.selection = { source: this.config.date, date: selected };
-            (_c = (_b = this.options).onChange) === null || _c === void 0 ? void 0 : _c.call(_b, {
+            (_d = (_c = this.options).onChange) === null || _d === void 0 ? void 0 : _d.call(_c, {
                 surfaceId: this.surfaceId,
                 value: formatSurfaceDate(selected, this.config),
                 timestamp: selected.getTime(),
@@ -610,6 +711,12 @@ class DatePickerSurface {
         });
         this.target.appendChild(input);
         this.webInput = input;
+    }
+    matchesMinuteStep(input) {
+        var _a;
+        const minute = (_a = /(?:^|T)\d{2}:(\d{2})/.exec(input.value)) === null || _a === void 0 ? void 0 : _a[1];
+        // An unaligned min is only kept when no step fits in the range, so it stays selectable.
+        return (minute === undefined || input.value === input.min || Number(minute) % sanitizeStep(this.config.minuteStep) === 0);
     }
     selectedDate() {
         // A value picked in the web input is already an instant; do not read it with the custom format.
@@ -628,7 +735,10 @@ class DatePickerSurface {
         input.min = toInputValue(parseSurfaceDate(this.config.min, this.config, reference), pickerMode, timezone);
         input.max = toInputValue(parseSurfaceDate(this.config.max, this.config, reference), pickerMode, timezone);
         if (input.type === 'time' || input.type === 'datetime-local') {
-            input.step = stepValue({ minuteStep: this.config.minuteStep });
+            const minuteStep = sanitizeStep(this.config.minuteStep);
+            // HTML counts steps continuously from min, native pickers restart them every hour.
+            input.step = stepValue({ minuteStep: 60 % minuteStep === 0 ? minuteStep : 1 });
+            input.min = alignMinToStep(input.min, input.max, minuteStep);
         }
         else {
             // Date and month inputs count steps in days and months.
@@ -663,14 +773,14 @@ class DatePickerSurface {
             ctx.fillStyle = (_d = this.config.bgColor) !== null && _d !== void 0 ? _d : (isDark ? '#1c1c1e' : '#ffffff');
             ctx.fillRect(0, 0, width, height);
         }
-        const pad = Math.round(16 * dpr);
-        const cardW = width - pad * 2;
-        const cardH = height - pad * 2;
+        const inset = Math.round(16 * dpr);
+        const cardW = width - inset * 2;
+        const cardH = height - inset * 2;
         ctx.fillStyle = isDark ? 'rgba(28, 28, 30, 0.92)' : 'rgba(255, 255, 255, 0.94)';
         ctx.strokeStyle = isDark ? 'rgba(148, 163, 184, 0.35)' : 'rgba(15, 23, 42, 0.14)';
         ctx.lineWidth = Math.max(1, dpr);
         ctx.beginPath();
-        ctx.roundRect(pad, pad, cardW, cardH, 16 * dpr);
+        ctx.roundRect(inset, inset, cardW, cardH, 16 * dpr);
         ctx.fill();
         ctx.stroke();
         ctx.fillStyle = isDark ? '#f8fafc' : '#0f172a';
@@ -751,7 +861,7 @@ class DatePickerWeb extends core.WebPlugin {
             };
             actions.cancel.addEventListener('click', () => close(null));
             actions.done.addEventListener('click', () => {
-                const date = dateFromInput(input.value, normalized.mode);
+                const date = dateFromInput(input.value, normalized.mode, normalized.timezone);
                 close(date === null ? null : formatDate(date, normalized));
             });
             this.openOverlay(overlay, () => close(null));
@@ -780,8 +890,8 @@ class DatePickerWeb extends core.WebPlugin {
             };
             actions.cancel.addEventListener('click', () => close(emptyRange()));
             actions.done.addEventListener('click', () => {
-                const startDate = dateFromInput(start.value, 'date');
-                const endDate = dateFromInput(end.value, 'date');
+                const startDate = dateFromInput(start.value, 'date', normalized.timezone);
+                const endDate = dateFromInput(end.value, 'date', normalized.timezone);
                 const startValue = startDate === null ? null : formatDate(startDate, normalized);
                 const endValue = endDate === null ? null : formatDate(endDate, normalized);
                 close({
@@ -993,8 +1103,8 @@ function createInput(options) {
     const input = document.createElement('input');
     input.type = inputTypeForMode(options.mode);
     input.value = inputValue(options);
-    input.min = minMaxValue(options.min, options.mode, options.format);
-    input.max = minMaxValue(options.max, options.mode, options.format);
+    input.min = minMaxValue(options.min, options.mode, options.format, options.timezone);
+    input.max = minMaxValue(options.max, options.mode, options.format, options.timezone);
     input.step = stepValue(options);
     input.className = 'capgo-dp-input';
     return input;

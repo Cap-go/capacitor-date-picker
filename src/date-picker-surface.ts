@@ -1,13 +1,13 @@
 import { Capacitor, type PluginListenerHandle } from '@capacitor/core';
-import {
+import type {
   NativeSurfaceClient,
+  NativeSurfaceClientOptions,
   NativeViewController,
-  type NativeSurfaceClientOptions,
-  type NativeViewPlacement,
-  type SendSurfaceCommandResult,
+  NativeViewPlacement,
+  SendSurfaceCommandResult,
 } from '@capgo/capacitor-native-surface';
 
-import { inputTypeForMode, stepValue } from './date-format';
+import { inputTypeForMode, pad, sanitizeStep, stepValue } from './date-format';
 import type {
   DatePickerChangeEvent,
   DatePickerIosStyle,
@@ -128,6 +128,27 @@ function serializePickerConfig(config: DatePickerSurfaceConfig): Record<string, 
   if (config.bgColor !== undefined) payload.bgColor = config.bgColor;
   if (config.fontColor !== undefined) payload.fontColor = config.fontColor;
   return payload;
+}
+
+/** Input values, `min` and `max` share one zero-padded format, so they compare as strings. */
+function isInRange({ type, value, min, max }: HTMLInputElement): boolean {
+  const afterMin = min === '' || value >= min;
+  const beforeMax = max === '' || value <= max;
+  // HTML lets a time range cross midnight.
+  return type === 'time' && min !== '' && max !== '' && min > max ? afterMin || beforeMax : afterMin && beforeMax;
+}
+
+/**
+ * Moves an input `min` up to the next minute step, because HTML uses `min` as the step base.
+ * Keeps it unchanged when no step fits before `max` or before the end of the day.
+ */
+function alignMinToStep(min: string, max: string, minuteStep: number): string {
+  const match = /^(.*?)(\d{2}):(\d{2})$/.exec(min);
+  if (match === null) return min;
+  const minute = Math.min(60, Math.ceil(Number(match[3]) / minuteStep) * minuteStep);
+  const hour = Number(match[2]) + Math.floor(minute / 60);
+  const aligned = `${match[1]}${pad(hour)}:${pad(minute % 60)}`;
+  return hour > 23 || (max !== '' && min <= max && aligned > max) ? min : aligned;
 }
 
 /**
@@ -252,6 +273,8 @@ export class DatePickerSurface {
         this.options.onChange?.(event);
       }
     });
+    // Loaded on demand: the module needs browser globals, and importing this package must work during SSR.
+    const { NativeSurfaceClient, NativeViewController } = await import('@capgo/capacitor-native-surface');
     // stop() waits for this startup and then releases whatever it created.
     if (generation !== this.generation) return;
 
@@ -429,7 +452,7 @@ export class DatePickerSurface {
 
     input.addEventListener('change', () => {
       if (!input.value) return;
-      if (!input.checkValidity()) {
+      if (!input.checkValidity() || !isInRange(input) || !this.matchesMinuteStep(input)) {
         // Restore last valid value so the visible input stays within min/max/minuteStep bounds.
         const current = this.selectedDate();
         input.value = current ? toInputValue(current, this.config.pickerMode ?? 'date', this.config.timezone) : '';
@@ -450,6 +473,14 @@ export class DatePickerSurface {
     this.webInput = input;
   }
 
+  private matchesMinuteStep(input: HTMLInputElement): boolean {
+    const minute = /(?:^|T)\d{2}:(\d{2})/.exec(input.value)?.[1];
+    // An unaligned min is only kept when no step fits in the range, so it stays selectable.
+    return (
+      minute === undefined || input.value === input.min || Number(minute) % sanitizeStep(this.config.minuteStep) === 0
+    );
+  }
+
   private selectedDate(): Date | null {
     // A value picked in the web input is already an instant; do not read it with the custom format.
     if (this.selection !== null && this.selection.source === this.config.date) {
@@ -467,7 +498,10 @@ export class DatePickerSurface {
     input.min = toInputValue(parseSurfaceDate(this.config.min, this.config, reference), pickerMode, timezone);
     input.max = toInputValue(parseSurfaceDate(this.config.max, this.config, reference), pickerMode, timezone);
     if (input.type === 'time' || input.type === 'datetime-local') {
-      input.step = stepValue({ minuteStep: this.config.minuteStep });
+      const minuteStep = sanitizeStep(this.config.minuteStep);
+      // HTML counts steps continuously from min, native pickers restart them every hour.
+      input.step = stepValue({ minuteStep: 60 % minuteStep === 0 ? minuteStep : 1 });
+      input.min = alignMinToStep(input.min, input.max, minuteStep);
     } else {
       // Date and month inputs count steps in days and months.
       input.removeAttribute('step');
@@ -503,14 +537,14 @@ export class DatePickerSurface {
       ctx.fillRect(0, 0, width, height);
     }
 
-    const pad = Math.round(16 * dpr);
-    const cardW = width - pad * 2;
-    const cardH = height - pad * 2;
+    const inset = Math.round(16 * dpr);
+    const cardW = width - inset * 2;
+    const cardH = height - inset * 2;
     ctx.fillStyle = isDark ? 'rgba(28, 28, 30, 0.92)' : 'rgba(255, 255, 255, 0.94)';
     ctx.strokeStyle = isDark ? 'rgba(148, 163, 184, 0.35)' : 'rgba(15, 23, 42, 0.14)';
     ctx.lineWidth = Math.max(1, dpr);
     ctx.beginPath();
-    ctx.roundRect(pad, pad, cardW, cardH, 16 * dpr);
+    ctx.roundRect(inset, inset, cardW, cardH, 16 * dpr);
     ctx.fill();
     ctx.stroke();
 
