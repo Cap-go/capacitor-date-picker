@@ -452,14 +452,19 @@ export class DatePickerSurface {
 
     input.addEventListener('change', () => {
       if (!input.value) return;
-      if (!input.checkValidity() || !isInRange(input) || !this.matchesMinuteStep(input)) {
+      const current = this.selectedDate();
+      const selected = fromInputValue(input.value, this.config, current ?? new Date());
+      if (
+        selected === null ||
+        !input.checkValidity() ||
+        !isInRange(input) ||
+        !this.isInstantInRange(input, selected) ||
+        !this.matchesMinuteStep(input)
+      ) {
         // Restore last valid value so the visible input stays within min/max/minuteStep bounds.
-        const current = this.selectedDate();
         input.value = current ? toInputValue(current, this.config.pickerMode ?? 'date', this.config.timezone) : '';
         return;
       }
-      const selected = fromInputValue(input.value, this.config, this.selectedDate() ?? new Date());
-      if (selected === null) return;
       this.config.date = selected.toISOString();
       this.selection = { source: this.config.date, date: selected };
       this.options.onChange?.({
@@ -471,6 +476,19 @@ export class DatePickerSurface {
 
     this.target.appendChild(input);
     this.webInput = input;
+  }
+
+  /**
+   * Wall-clock strings do not order instants around a DST change, so a date and time is also checked
+   * as an instant. The other input types only constrain the part of the value they show.
+   */
+  private isInstantInRange(input: HTMLInputElement, selected: Date): boolean {
+    if (input.type !== 'datetime-local') return true;
+    const min = parseSurfaceDate(this.config.min, this.config, selected);
+    const max = parseSurfaceDate(this.config.max, this.config, selected);
+    // The input has no seconds, so the minute that contains min is selectable.
+    const afterMin = min === null || selected.getTime() > min.getTime() - 60_000;
+    return afterMin && (max === null || selected <= max);
   }
 
   private matchesMinuteStep(input: HTMLInputElement): boolean {

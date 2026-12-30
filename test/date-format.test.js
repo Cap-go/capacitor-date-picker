@@ -6,6 +6,13 @@ import { formatSurfaceDate, fromInputValue, parseSurfaceDate, toInputValue } fro
 const NOON = '2026-05-27T12:00:00Z';
 const FORMAT = "yyyy-MM-dd'T'HH:mm";
 
+test('returns null for a wall-clock time skipped by a DST change', () => {
+  const options = { timezone: 'America/New_York' };
+  expect(fromInputValue('2026-03-08T02:30', options, new Date(0))).toBeNull();
+  expect(fromInputValue('2026-03-08T01:45', options, new Date(0)).toISOString()).toBe('2026-03-08T06:45:00.000Z');
+  expect(fromInputValue('2026-03-08T03:00', options, new Date(0)).toISOString()).toBe('2026-03-08T07:00:00.000Z');
+});
+
 describe('fixed GMT/UTC offsets', () => {
   test.each([
     ['GMT+05:30', '17:30'],

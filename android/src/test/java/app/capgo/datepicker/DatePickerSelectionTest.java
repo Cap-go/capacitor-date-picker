@@ -79,6 +79,62 @@ public class DatePickerSelectionTest {
     }
 
     @Test
+    public void appliesTimeOnlyBoundsToTheDayReachedByRounding() throws ParseException {
+        DatePickerOptions minOnly = options("time", 15, "09:00", null);
+        assertEquals("2026-05-28T09:00", normalize("2026-05-27T23:58", minOnly));
+        assertEquals("2026-05-28T09:00", normalize("2026-05-28T09:00", minOnly));
+
+        assertEquals("2026-05-27T18:00", normalize("2026-05-27T23:58", options("time", 15, "09:00", "18:00")));
+        assertEquals("2026-05-27T18:00", normalize("2026-05-27T23:58", options("time", 15, null, "18:00")));
+        // No step fits between 23:55 and midnight, so the minimum itself is the only valid choice.
+        assertEquals("2026-05-27T23:55", normalize("2026-05-27T23:40", options("time", 15, "23:55", null)));
+    }
+
+    @Test
+    public void spinnerMovesReachEveryAllowedMinuteWhenTheStepDoesNotDivideAnHour() throws ParseException {
+        DatePickerOptions options = options("dateAndTime", 45, null, null);
+
+        assertEquals("2026-05-27T10:45", spin("2026-05-27T10:00", "2026-05-27T10:01", options));
+        assertEquals("2026-05-27T11:00", spin("2026-05-27T10:45", "2026-05-27T10:46", options));
+        assertEquals("2026-05-27T10:45", spin("2026-05-27T11:00", "2026-05-27T10:59", options));
+        assertEquals("2026-05-27T10:00", spin("2026-05-27T10:45", "2026-05-27T10:44", options));
+        assertEquals("2026-05-28T00:00", spin("2026-05-27T23:45", "2026-05-27T23:46", options));
+        assertEquals("2026-05-27T23:45", spin("2026-05-28T00:00", "2026-05-27T23:59", options));
+    }
+
+    private static DatePickerOptions newYork(String mode, String min, String max) throws ParseException {
+        DatePickerOptions options = options(mode, 15, null, null);
+        options.timezone = "America/New_York";
+        options.format = "yyyy-MM-dd'T'HH:mmXXX";
+        options.min = DateParser.parse(min, options);
+        options.max = DateParser.parse(max, options);
+        return options;
+    }
+
+    @Test
+    public void keepsTheOccurrenceInARepeatedHour() throws ParseException {
+        DatePickerOptions options = newYork("dateAndTime", null, null);
+        assertEquals("2026-11-01T01:30-04:00", normalize("2026-11-01T01:30-04:00", options));
+        assertEquals("2026-11-01T01:30-05:00", normalize("2026-11-01T01:30-05:00", options));
+        assertEquals("2026-11-01T01:30-04:00", normalize("2026-11-01T01:33-04:00", options));
+
+        DatePickerOptions timeOnly = newYork("time", "01:30", "01:50");
+        assertEquals("2026-11-01T01:30-04:00", normalize("2026-11-01T01:30-04:00", timeOnly));
+        assertEquals("2026-11-01T01:30-05:00", normalize("2026-11-01T01:10-05:00", timeOnly));
+        assertEquals("2026-11-01T01:45-04:00", normalize("2026-11-01T01:58-04:00", timeOnly));
+    }
+
+    @Test
+    public void neverPassesTheMaximumInARepeatedHour() throws ParseException {
+        DatePickerOptions options = newYork("dateAndTime", null, "2026-11-01T01:50-04:00");
+        assertEquals("2026-11-01T01:45-04:00", normalize("2026-11-01T01:50-04:00", options));
+        assertEquals("2026-11-01T01:45-04:00", normalize("2026-11-01T01:45-05:00", options));
+
+        DatePickerOptions narrow = newYork("dateAndTime", "2026-11-01T01:46-04:00", "2026-11-01T01:50-04:00");
+        assertEquals("2026-11-01T01:50-04:00", normalize("2026-11-01T01:45-05:00", narrow));
+    }
+
+    @Test
     public void dateModeIgnoresTheMinuteStep() throws ParseException {
         assertEquals("2026-05-27T10:07", normalize("2026-05-27T10:07", options("date", 15, null, null)));
     }

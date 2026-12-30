@@ -43,10 +43,19 @@ export function toInputValue(date, mode, timezone) {
             return `${day}T${time}`;
     }
 }
-/** Reads the value of the HTML input used for `mode`; time-only input keeps the day of `reference`. */
+/**
+ * Reads the value of the HTML input used for `mode`; time-only input keeps the day of `reference`.
+ * Returns null for a wall-clock time that a DST change skips in the configured timezone.
+ */
 export function fromInputValue(value, options, reference) {
     const fields = matchWallClock(value);
-    return fields !== null && isValid(fields) ? instantFromFields(fields, options.timezone, reference) : null;
+    if (fields === null || !isValid(fields)) {
+        return null;
+    }
+    const instant = instantFromFields(fields, options.timezone, reference);
+    const actual = partsFromDate(instant, options.timezone);
+    const exists = Object.keys(fields).every((field) => fields[field] === actual[field]);
+    return exists ? instant : null;
 }
 /** Formats a selection the way the native pickers emit it. */
 export function formatSurfaceDate(date, options) {

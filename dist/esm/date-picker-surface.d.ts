@@ -152,6 +152,11 @@ export declare class DatePickerSurface {
      */
     sendCommand(command: string, payload?: Record<string, string>): Promise<SendSurfaceCommandResult>;
     private startWebFallback;
+    /**
+     * Wall-clock strings do not order instants around a DST change, so a date and time is also checked
+     * as an instant. The other input types only constrain the part of the value they show.
+     */
+    private isInstantInRange;
     private matchesMinuteStep;
     private selectedDate;
     private configureWebInput;

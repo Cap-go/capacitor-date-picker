@@ -333,10 +333,19 @@ var capacitorDatePicker = (function (exports, core) {
                 return `${day}T${time}`;
         }
     }
-    /** Reads the value of the HTML input used for `mode`; time-only input keeps the day of `reference`. */
+    /**
+     * Reads the value of the HTML input used for `mode`; time-only input keeps the day of `reference`.
+     * Returns null for a wall-clock time that a DST change skips in the configured timezone.
+     */
     function fromInputValue(value, options, reference) {
         const fields = matchWallClock(value);
-        return fields !== null && isValid(fields) ? instantFromFields(fields, options.timezone, reference) : null;
+        if (fields === null || !isValid(fields)) {
+            return null;
+        }
+        const instant = instantFromFields(fields, options.timezone, reference);
+        const actual = partsFromDate(instant, options.timezone);
+        const exists = Object.keys(fields).every((field) => fields[field] === actual[field]);
+        return exists ? instant : null;
     }
     /** Formats a selection the way the native pickers emit it. */
     function formatSurfaceDate(date, options) {
@@ -688,21 +697,23 @@ var capacitorDatePicker = (function (exports, core) {
             input.style.border = '1px solid rgba(148, 163, 184, 0.45)';
             this.configureWebInput(input);
             input.addEventListener('change', () => {
-                var _a, _b, _c, _d;
+                var _a, _b, _c;
                 if (!input.value)
                     return;
-                if (!input.checkValidity() || !isInRange(input) || !this.matchesMinuteStep(input)) {
+                const current = this.selectedDate();
+                const selected = fromInputValue(input.value, this.config, current !== null && current !== void 0 ? current : new Date());
+                if (selected === null ||
+                    !input.checkValidity() ||
+                    !isInRange(input) ||
+                    !this.isInstantInRange(input, selected) ||
+                    !this.matchesMinuteStep(input)) {
                     // Restore last valid value so the visible input stays within min/max/minuteStep bounds.
-                    const current = this.selectedDate();
                     input.value = current ? toInputValue(current, (_a = this.config.pickerMode) !== null && _a !== void 0 ? _a : 'date', this.config.timezone) : '';
                     return;
                 }
-                const selected = fromInputValue(input.value, this.config, (_b = this.selectedDate()) !== null && _b !== void 0 ? _b : new Date());
-                if (selected === null)
-                    return;
                 this.config.date = selected.toISOString();
                 this.selection = { source: this.config.date, date: selected };
-                (_d = (_c = this.options).onChange) === null || _d === void 0 ? void 0 : _d.call(_c, {
+                (_c = (_b = this.options).onChange) === null || _c === void 0 ? void 0 : _c.call(_b, {
                     surfaceId: this.surfaceId,
                     value: formatSurfaceDate(selected, this.config),
                     timestamp: selected.getTime(),
@@ -710,6 +721,19 @@ var capacitorDatePicker = (function (exports, core) {
             });
             this.target.appendChild(input);
             this.webInput = input;
+        }
+        /**
+         * Wall-clock strings do not order instants around a DST change, so a date and time is also checked
+         * as an instant. The other input types only constrain the part of the value they show.
+         */
+        isInstantInRange(input, selected) {
+            if (input.type !== 'datetime-local')
+                return true;
+            const min = parseSurfaceDate(this.config.min, this.config, selected);
+            const max = parseSurfaceDate(this.config.max, this.config, selected);
+            // The input has no seconds, so the minute that contains min is selectable.
+            const afterMin = min === null || selected.getTime() > min.getTime() - 60000;
+            return afterMin && (max === null || selected <= max);
         }
         matchesMinuteStep(input) {
             var _a;

@@ -201,6 +201,37 @@ class DatePickerTests: XCTestCase {
     }
 
     @MainActor
+    func testYearAndMonthSurfaceAlwaysUsesWheels() throws {
+        guard #available(iOS 17.4, *) else {
+            throw XCTSkip("yearAndMonth falls back to date before iOS 17.4")
+        }
+        let provider = DatePickerViewProvider()
+        for style in ["", "inline", "compact", "automatic", "wheels"] {
+            let created = provider.createView(surfaceId: "dp-month", options: ["mode": "yearAndMonth", "style": style])
+            let picker = (created as? DatePickerSurfaceView)?.picker
+            XCTAssertEqual(.yearAndMonth, picker?.datePickerMode)
+            XCTAssertEqual(.wheels, picker?.preferredDatePickerStyle)
+        }
+    }
+
+    @MainActor
+    func testSurfaceCanSwitchBetweenInlineDateAndYearAndMonth() throws {
+        guard #available(iOS 17.4, *) else {
+            throw XCTSkip("yearAndMonth falls back to date before iOS 17.4")
+        }
+        let options = DatePickerOptions().merged(withSurfaceOptions: ["mode": "date", "style": "inline"])
+        let view = DatePickerSurfaceView(surfaceId: "dp-month-switch", options: options)
+
+        view.apply(surfaceOptions: ["mode": "yearAndMonth"])
+        XCTAssertEqual(.yearAndMonth, view.picker.datePickerMode)
+        XCTAssertEqual(.wheels, view.picker.preferredDatePickerStyle)
+
+        view.apply(surfaceOptions: ["mode": "date"])
+        XCTAssertEqual(.date, view.picker.datePickerMode)
+        XCTAssertEqual(.inline, view.picker.preferredDatePickerStyle)
+    }
+
+    @MainActor
     func testSetDateCommandReportsRejectedDates() {
         let producer = DatePickerSurfaceProducer(viewProvider: DatePickerViewProvider())
         XCTAssertEqual(false, producer.handleCommand("setDate", payload: ["date": "2026-05-27"])?["ok"] as? Bool)

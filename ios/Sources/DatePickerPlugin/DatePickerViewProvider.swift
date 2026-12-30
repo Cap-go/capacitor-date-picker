@@ -137,6 +137,8 @@ final class DatePickerSurfaceView: UIView {
         switch options.mode {
         case "yearAndMonth":
             if #available(iOS 17.4, *) {
+                // Like countdown mode, UIKit supports this mode only with the wheels style.
+                picker.preferredDatePickerStyle = .wheels
                 picker.datePickerMode = .yearAndMonth
             } else {
                 picker.datePickerMode = .date
@@ -157,6 +159,10 @@ final class DatePickerSurfaceView: UIView {
 
     private func applyStyle() {
         if options.mode == "countDownTimer" {
+            picker.preferredDatePickerStyle = .wheels
+            return
+        }
+        if #available(iOS 17.4, *), options.mode == "yearAndMonth" {
             picker.preferredDatePickerStyle = .wheels
             return
         }
