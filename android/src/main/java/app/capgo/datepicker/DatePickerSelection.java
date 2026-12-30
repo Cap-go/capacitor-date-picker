@@ -27,9 +27,33 @@ final class DatePickerSelection {
         // Rounding can carry into the next day, where time-only bounds have to be applied again. A
         // candidate that was already past the maximum of its own day stays on that day.
         Date day = max != null && candidate.after(max) ? candidate : aligned;
-        max = boundFor(options.max, day, options);
-        Date min = boundFor(options.min, day, options);
+        Date selected = clamp(aligned, day, options);
+        if (!isSameDay(candidate, day, options) && !isSelectable(selected, options)) {
+            // The next day has no allowed value, so stay on the day of the candidate.
+            return clamp(align(candidate, options, Rounding.DOWN), candidate, options);
+        }
+        return selected;
+    }
 
+    /** Applies a clock selection to the day of {@code previous}. */
+    static Date withTime(Date previous, int hourOfDay, int minute, DatePickerOptions options) {
+        Calendar time = calendar(previous, options);
+        time.set(Calendar.HOUR_OF_DAY, hourOfDay);
+        time.set(Calendar.MINUTE, minute);
+        time.set(Calendar.SECOND, 0);
+        time.set(Calendar.MILLISECOND, 0);
+        return keepOffset(time.getTime(), previous, options);
+    }
+
+    /** Applies a calendar selection to the time of day of {@code previous}. */
+    static Date withDay(Date previous, int year, int month, int dayOfMonth, DatePickerOptions options) {
+        Date combined = DatePicker.combineDateAndTime(options.timeZoneValue(), options.localeValue(), year, month, dayOfMonth, previous);
+        return keepOffset(combined, previous, options);
+    }
+
+    private static Date clamp(Date aligned, Date day, DatePickerOptions options) {
+        Date max = boundFor(options.max, day, options);
+        Date min = boundFor(options.min, day, options);
         if (max != null && aligned.after(max)) {
             aligned = alignBound(max, options, Rounding.DOWN);
         }
@@ -68,10 +92,23 @@ final class DatePickerSelection {
     /** Aligns a bound to the minute step, or keeps the bound itself when no step fits in the range. */
     private static Date alignBound(Date bound, DatePickerOptions options, Rounding rounding) {
         Date aligned = align(bound, options, rounding);
-        Date min = boundFor(options.min, aligned, options);
-        Date max = boundFor(options.max, aligned, options);
-        boolean inRange = (min == null || !aligned.before(min)) && (max == null || !aligned.after(max));
-        return inRange ? aligned : bound;
+        return isInRange(aligned, options) ? aligned : bound;
+    }
+
+    private static boolean isInRange(Date date, DatePickerOptions options) {
+        Date min = boundFor(options.min, date, options);
+        Date max = boundFor(options.max, date, options);
+        return (min == null || !date.before(min)) && (max == null || !date.after(max));
+    }
+
+    private static boolean isSelectable(Date date, DatePickerOptions options) {
+        return calendar(date, options).get(Calendar.MINUTE) % Math.max(1, options.minuteStep) == 0 && isInRange(date, options);
+    }
+
+    private static boolean isSameDay(Date first, Date second, DatePickerOptions options) {
+        Calendar a = calendar(first, options);
+        Calendar b = calendar(second, options);
+        return a.get(Calendar.YEAR) == b.get(Calendar.YEAR) && a.get(Calendar.DAY_OF_YEAR) == b.get(Calendar.DAY_OF_YEAR);
     }
 
     private static Date align(Date date, DatePickerOptions options, Rounding rounding) {
@@ -122,19 +159,23 @@ final class DatePickerSelection {
             return bound;
         }
         Calendar day = calendar(selected, options);
-        TimeZone timeZone = options.timeZoneValue();
         Date applied = DatePicker.combineDateAndTime(
-            timeZone,
+            options.timeZoneValue(),
             options.localeValue(),
             day.get(Calendar.YEAR),
             day.get(Calendar.MONTH),
             day.get(Calendar.DAY_OF_MONTH),
             bound
         );
-        // In a repeated DST hour, use the occurrence that has the same offset as the selection.
-        int offset = timeZone.getOffset(selected.getTime());
-        long sameOffset = applied.getTime() + timeZone.getOffset(applied.getTime()) - offset;
-        return timeZone.getOffset(sameOffset) == offset ? new Date(sameOffset) : applied;
+        return keepOffset(applied, selected, options);
+    }
+
+    /** In a repeated DST hour, uses the occurrence that has the same offset as {@code reference}. */
+    private static Date keepOffset(Date date, Date reference, DatePickerOptions options) {
+        TimeZone timeZone = options.timeZoneValue();
+        int offset = timeZone.getOffset(reference.getTime());
+        long sameOffset = date.getTime() + timeZone.getOffset(date.getTime()) - offset;
+        return timeZone.getOffset(sameOffset) == offset ? new Date(sameOffset) : date;
     }
 
     private static int minuteOfDay(Calendar calendar) {

@@ -73,6 +73,10 @@ function parseDate(value, format, mode, timezone) {
     if (value === undefined || value.length === 0) {
         return null;
     }
+    const instant = parseInstant(value);
+    if (instant !== null) {
+        return instant;
+    }
     const native = new Date(value);
     // Without an offset the engine would read the device timezone instead of the configured one.
     const isInstant = !timezone || /(Z|GMT|UTC|[+-]\d{2}:?\d{2})$/i.test(value);
@@ -95,12 +99,29 @@ function parseDate(value, format, mode, timezone) {
     }
     return Number.isNaN(native.getTime()) ? null : native;
 }
+/**
+ * Reads an ISO 8601 timestamp with an offset, or returns null for any other value. Such a value is
+ * an instant in every mode, even when the configured format would match its `Z` as literal text.
+ * The native parsers follow the same rule.
+ */
+export function parseInstant(value) {
+    const match = /^(\d{4}-\d{2}-\d{2}T\d{2}:\d{2}(?::\d{2}(?:\.\d+)?)?)(?:Z|([+-]\d{2}):?(\d{2})?)$/i.exec(value);
+    if (match === null) {
+        return null;
+    }
+    const [, dateTime, hours, minutes = '00'] = match;
+    const instant = new Date(`${dateTime}${hours === undefined ? 'Z' : `${hours}:${minutes}`}`);
+    return Number.isNaN(instant.getTime()) ? null : instant;
+}
 function parseByFormat(value, format, timezone) {
     const matched = matchFormat(value, format);
     if (matched === null) {
         return null;
     }
-    const parts = Object.assign({ year: 1970, month: 1, day: 1, hour: 0, minute: 0, second: 0, millisecond: 0 }, matched);
+    const hasDate = matched.year !== undefined || matched.month !== undefined || matched.day !== undefined;
+    const parts = Object.assign({ year: 1970, month: 1, day: 1, 
+        // Some DST changes skip midnight, so a date without an hour sits at noon to stay on its day.
+        hour: hasDate ? 12 : 0, minute: 0, second: 0, millisecond: 0 }, matched);
     return instantFromWallClock(parts, timezone);
 }
 /** Converts wall-clock fields in `timezone` (or the device timezone) to an instant. */

@@ -17,6 +17,8 @@ final class DatePickerSurfaceView: UIView {
     var onVisualChange: (() -> Void)?
 
     private var pickerFontColor: UIColor?
+    /// The last countdown selection; its duration cannot always be read back from the date.
+    private var countdown: CountdownSelection?
 
     init(surfaceId: String, options: DatePickerOptions) {
         self.surfaceId = surfaceId
@@ -95,8 +97,10 @@ final class DatePickerSurfaceView: UIView {
         calendar.timeZone = options.timeZoneValue
         picker.calendar = calendar
         picker.minuteInterval = options.minuteStep
-        picker.minimumDate = options.min
-        picker.maximumDate = options.max
+        // UIKit does not support date limits in countdown mode; CountdownSelection applies them instead.
+        let isCountdown = options.mode == "countDownTimer"
+        picker.minimumDate = isCountdown ? nil : options.min
+        picker.maximumDate = isCountdown ? nil : options.max
 
         applyMode()
         applyStyle()
@@ -106,31 +110,46 @@ final class DatePickerSurfaceView: UIView {
     }
 
     private func showSelection() {
-        guard let date = options.date else {
+        guard options.mode == "countDownTimer" else {
+            if let date = options.date {
+                picker.setDate(date, animated: false)
+            }
             return
         }
-        guard options.mode == "countDownTimer" else {
-            picker.setDate(date, animated: false)
-            return
+        let selected = options.date == nil ? pickedWallClock() : selectedWallClock()
+        let accepted = CountdownSelection.clamp(selected, options: options)
+        if options.date != nil || accepted != selected {
+            acceptCountdown(accepted)
         }
-        let time = selectionCalendar.dateComponents([.hour, .minute], from: date)
-        picker.countDownDuration = TimeInterval((time.hour ?? 0) * 3600 + (time.minute ?? 0) * 60)
     }
 
-    /// The picker selection as a date. A countdown duration becomes that time of day on the selected day.
-    private func currentSelection() -> Date {
-        guard options.mode == "countDownTimer" else {
-            return picker.date
+    /// The selected day and duration as wall-clock time.
+    private func selectedWallClock() -> TimeInterval {
+        let date = options.date ?? Date()
+        if let countdown, countdown.date == date, countdown.configuredTimeZone == options.timeZoneValue {
+            return countdown.wallClock
         }
-        let minutes = Int(picker.countDownDuration) / 60
-        let day = options.date ?? Date()
-        return selectionCalendar.date(bySettingHour: minutes / 60, minute: minutes % 60, second: 0, of: day) ?? day
+        return CountdownSelection.wallClock(of: date, in: options.timeZoneValue)
     }
 
-    private var selectionCalendar: Calendar {
-        var calendar = Calendar(identifier: .gregorian)
-        calendar.timeZone = options.timeZoneValue
-        return calendar
+    /// The duration shown by the picker on the selected day.
+    private func pickedWallClock() -> TimeInterval {
+        let duration = (picker.countDownDuration / 60).rounded(.down) * 60
+        return CountdownSelection.startOfDay(selectedWallClock()) + duration
+    }
+
+    /// Stores a countdown selection and shows its duration in the picker.
+    private func acceptCountdown(_ wallClock: TimeInterval) {
+        let selection = CountdownSelection(
+            wallClock: wallClock,
+            timeZone: options.timeZoneValue,
+            reference: options.date ?? Date()
+        )
+        countdown = selection
+        options.date = selection.date
+        if picker.countDownDuration != selection.duration {
+            picker.countDownDuration = selection.duration
+        }
     }
 
     private func applyMode() {
@@ -201,9 +220,21 @@ final class DatePickerSurfaceView: UIView {
     }
 
     @objc func handleValueChanged() {
-        let selected = currentSelection()
-        options.date = selected
-        onDateChange?(selected, options)
+        guard options.mode == "countDownTimer" else {
+            options.date = picker.date
+            onDateChange?(picker.date, options)
+            onVisualChange?()
+            return
+        }
+        acceptCountdown(CountdownSelection.clamp(pickedWallClock(), options: options))
+        if let countdown {
+            // Format in the timezone where the date reads as the selected duration.
+            let eventOptions = options.clone()
+            if countdown.timeZone != countdown.configuredTimeZone {
+                eventOptions.timezone = countdown.timeZone.identifier
+            }
+            onDateChange?(countdown.date, eventOptions)
+        }
         onVisualChange?()
     }
 }

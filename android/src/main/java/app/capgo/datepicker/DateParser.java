@@ -13,13 +13,18 @@ import java.util.regex.Pattern;
 final class DateParser {
 
     private static final Pattern DATE_ONLY = Pattern.compile("^(\\d{4})-(\\d{2})-(\\d{2})$");
-    private static final String[] FALLBACK_FORMATS = {
+    private static final String[] INSTANT_FORMATS = {
         "yyyy-MM-dd'T'HH:mm:ss.SSSXXX",
+        "yyyy-MM-dd'T'HH:mm:ss.SSSXX",
         "yyyy-MM-dd'T'HH:mm:ss.SSSX",
         "yyyy-MM-dd'T'HH:mm:ssXXX",
+        "yyyy-MM-dd'T'HH:mm:ssXX",
         "yyyy-MM-dd'T'HH:mm:ssX",
-        "yyyy-MM-dd'T'HH:mm:ss.SSS'Z'",
-        "yyyy-MM-dd'T'HH:mm:ss'Z'",
+        "yyyy-MM-dd'T'HH:mmXXX",
+        "yyyy-MM-dd'T'HH:mmXX",
+        "yyyy-MM-dd'T'HH:mmX"
+    };
+    private static final String[] FALLBACK_FORMATS = {
         "yyyy-MM-dd'T'HH:mm:ss.SSS",
         "yyyy-MM-dd'T'HH:mm:ss",
         "yyyy-MM-dd'T'HH:mm",
@@ -43,6 +48,15 @@ final class DateParser {
                 Integer.parseInt(dateOnly.group(3)),
                 options
             );
+        }
+
+        // An ISO timestamp with an offset is an instant in every mode, like on iOS and web, even when the
+        // configured format would match its Z as literal text.
+        for (String instantFormat : INSTANT_FORMATS) {
+            Date instant = parseWithFormat(value, instantFormat, options);
+            if (instant != null) {
+                return instant;
+            }
         }
 
         String format = normalizeFormat(options.format);

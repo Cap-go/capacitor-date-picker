@@ -140,15 +140,27 @@ function isInRange({ type, value, min, max }: HTMLInputElement): boolean {
 
 /**
  * Moves an input `min` up to the next minute step, because HTML uses `min` as the step base.
- * Keeps it unchanged when no step fits before `max` or before the end of the day.
+ * A date and time, or a time range that crosses midnight, carries into the next day. Keeps `min`
+ * unchanged when no step fits before `max` or before the end of the day of a time-only input.
  */
 function alignMinToStep(min: string, max: string, minuteStep: number): string {
-  const match = /^(.*?)(\d{2}):(\d{2})$/.exec(min);
+  const match = /^(?:(\d{4}-\d{2}-\d{2})T)?(\d{2}):(\d{2})$/.exec(min);
   if (match === null) return min;
-  const minute = Math.min(60, Math.ceil(Number(match[3]) / minuteStep) * minuteStep);
-  const hour = Number(match[2]) + Math.floor(minute / 60);
-  const aligned = `${match[1]}${pad(hour)}:${pad(minute % 60)}`;
-  return hour > 23 || (max !== '' && min <= max && aligned > max) ? min : aligned;
+  const [, day, hours, minutes] = match;
+  const crossesMidnight = day === undefined && max !== '' && min > max;
+  const minute = Math.min(60, Math.ceil(Number(minutes) / minuteStep) * minuteStep);
+  const hour = Number(hours) + Math.floor(minute / 60);
+  if (hour > 23 && day === undefined) return crossesMidnight ? '00:00' : min;
+
+  const time = `${pad(hour % 24)}:${pad(minute % 60)}`;
+  const aligned = day === undefined ? time : `${hour > 23 ? nextDay(day) : day}T${time}`;
+  return max !== '' && !crossesMidnight && aligned > max ? min : aligned;
+}
+
+function nextDay(day: string): string {
+  const date = new Date(`${day}T00:00:00Z`);
+  date.setUTCDate(date.getUTCDate() + 1);
+  return date.toISOString().slice(0, 10);
 }
 
 /**

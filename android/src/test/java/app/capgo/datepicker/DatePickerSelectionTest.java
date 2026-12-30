@@ -3,6 +3,7 @@ package app.capgo.datepicker;
 import static org.junit.Assert.assertEquals;
 
 import java.text.ParseException;
+import java.util.Calendar;
 import java.util.Date;
 import org.junit.Test;
 
@@ -132,6 +133,41 @@ public class DatePickerSelectionTest {
 
         DatePickerOptions narrow = newYork("dateAndTime", "2026-11-01T01:46-04:00", "2026-11-01T01:50-04:00");
         assertEquals("2026-11-01T01:50-04:00", normalize("2026-11-01T01:45-05:00", narrow));
+    }
+
+    @Test
+    public void staysOnTheDayWhenTheNextDayHasNoAllowedValue() throws ParseException {
+        DatePickerOptions endsNextMorning = options("time", 15, "09:00", "2026-05-28T05:00");
+        assertEquals("2026-05-27T23:45", normalize("2026-05-27T23:58", endsNextMorning));
+
+        DatePickerOptions lateMin = options("time", 15, "23:55", null);
+        assertEquals("2026-05-27T23:55", normalize("2026-05-27T23:55", lateMin));
+        assertEquals("2026-05-27T23:55", normalize("2026-05-27T23:58", lateMin));
+    }
+
+    private static String pickTime(String previous, int hour, int minute, DatePickerOptions options) throws ParseException {
+        Date candidate = DatePickerSelection.withTime(DateParser.parse(previous, options), hour, minute, options);
+        return DateParser.format(DatePickerSelection.normalize(candidate, options), options);
+    }
+
+    @Test
+    public void pickingATimeKeepsTheOccurrenceInARepeatedHour() throws ParseException {
+        DatePickerOptions options = newYork("time", null, null);
+
+        assertEquals("2026-11-01T01:45-04:00", pickTime("2026-11-01T01:30-04:00", 1, 45, options));
+        assertEquals("2026-11-01T01:45-05:00", pickTime("2026-11-01T01:30-05:00", 1, 45, options));
+        assertEquals("2026-11-01T12:00-05:00", pickTime("2026-11-01T01:30-04:00", 12, 0, options));
+        assertEquals("2026-03-08T03:30-04:00", pickTime("2026-03-08T01:30-05:00", 2, 30, options));
+    }
+
+    @Test
+    public void pickingADayKeepsTheOccurrenceInARepeatedHour() throws ParseException {
+        DatePickerOptions options = newYork("dateAndTime", null, null);
+        Date first = DateParser.parse("2026-11-01T01:30-04:00", options);
+
+        assertEquals(first, DatePickerSelection.withDay(first, 2026, Calendar.NOVEMBER, 1, options));
+        Date nextDay = DatePickerSelection.withDay(first, 2026, Calendar.NOVEMBER, 2, options);
+        assertEquals("2026-11-02T01:30-05:00", DateParser.format(nextDay, options));
     }
 
     @Test

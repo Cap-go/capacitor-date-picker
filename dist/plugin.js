@@ -80,6 +80,10 @@ var capacitorDatePicker = (function (exports, core) {
         if (value === undefined || value.length === 0) {
             return null;
         }
+        const instant = parseInstant(value);
+        if (instant !== null) {
+            return instant;
+        }
         const native = new Date(value);
         // Without an offset the engine would read the device timezone instead of the configured one.
         const isInstant = !timezone || /(Z|GMT|UTC|[+-]\d{2}:?\d{2})$/i.test(value);
@@ -102,12 +106,29 @@ var capacitorDatePicker = (function (exports, core) {
         }
         return Number.isNaN(native.getTime()) ? null : native;
     }
+    /**
+     * Reads an ISO 8601 timestamp with an offset, or returns null for any other value. Such a value is
+     * an instant in every mode, even when the configured format would match its `Z` as literal text.
+     * The native parsers follow the same rule.
+     */
+    function parseInstant(value) {
+        const match = /^(\d{4}-\d{2}-\d{2}T\d{2}:\d{2}(?::\d{2}(?:\.\d+)?)?)(?:Z|([+-]\d{2}):?(\d{2})?)$/i.exec(value);
+        if (match === null) {
+            return null;
+        }
+        const [, dateTime, hours, minutes = '00'] = match;
+        const instant = new Date(`${dateTime}${hours === undefined ? 'Z' : `${hours}:${minutes}`}`);
+        return Number.isNaN(instant.getTime()) ? null : instant;
+    }
     function parseByFormat(value, format, timezone) {
         const matched = matchFormat(value, format);
         if (matched === null) {
             return null;
         }
-        const parts = Object.assign({ year: 1970, month: 1, day: 1, hour: 0, minute: 0, second: 0, millisecond: 0 }, matched);
+        const hasDate = matched.year !== undefined || matched.month !== undefined || matched.day !== undefined;
+        const parts = Object.assign({ year: 1970, month: 1, day: 1, 
+            // Some DST changes skip midnight, so a date without an hour sits at noon to stay on its day.
+            hour: hasDate ? 12 : 0, minute: 0, second: 0, millisecond: 0 }, matched);
         return instantFromWallClock(parts, timezone);
     }
     /** Converts wall-clock fields in `timezone` (or the device timezone) to an instant. */
@@ -290,7 +311,8 @@ var capacitorDatePicker = (function (exports, core) {
     }
 
     /**
-     * Parses a configured surface date, min or max. The explicit `format` wins, then ISO values.
+     * Parses a configured surface date, min or max. ISO timestamps with an offset are instants, then the
+     * explicit `format` wins, then other ISO values.
      * Values without an offset are wall-clock times in the configured timezone, and time-only values
      * apply to the day of `reference`.
      */
@@ -298,13 +320,13 @@ var capacitorDatePicker = (function (exports, core) {
         if (!value) {
             return null;
         }
+        const instant = parseInstant(value);
+        if (instant !== null) {
+            return instant;
+        }
         const formatted = options.format ? matchFormat(value, options.format) : null;
         if (formatted !== null && isValid(formatted)) {
             return instantFromFields(formatted, options.timezone, reference);
-        }
-        if (/T.*(Z|[+-]\d{2}:?\d{2})$/i.test(value)) {
-            const instant = new Date(value);
-            return Number.isNaN(instant.getTime()) ? null : instant;
         }
         const wallClock = matchWallClock(value);
         if (wallClock !== null) {
@@ -420,16 +442,27 @@ var capacitorDatePicker = (function (exports, core) {
     }
     /**
      * Moves an input `min` up to the next minute step, because HTML uses `min` as the step base.
-     * Keeps it unchanged when no step fits before `max` or before the end of the day.
+     * A date and time, or a time range that crosses midnight, carries into the next day. Keeps `min`
+     * unchanged when no step fits before `max` or before the end of the day of a time-only input.
      */
     function alignMinToStep(min, max, minuteStep) {
-        const match = /^(.*?)(\d{2}):(\d{2})$/.exec(min);
+        const match = /^(?:(\d{4}-\d{2}-\d{2})T)?(\d{2}):(\d{2})$/.exec(min);
         if (match === null)
             return min;
-        const minute = Math.min(60, Math.ceil(Number(match[3]) / minuteStep) * minuteStep);
-        const hour = Number(match[2]) + Math.floor(minute / 60);
-        const aligned = `${match[1]}${pad(hour)}:${pad(minute % 60)}`;
-        return hour > 23 || (max !== '' && min <= max && aligned > max) ? min : aligned;
+        const [, day, hours, minutes] = match;
+        const crossesMidnight = day === undefined && max !== '' && min > max;
+        const minute = Math.min(60, Math.ceil(Number(minutes) / minuteStep) * minuteStep);
+        const hour = Number(hours) + Math.floor(minute / 60);
+        if (hour > 23 && day === undefined)
+            return crossesMidnight ? '00:00' : min;
+        const time = `${pad(hour % 24)}:${pad(minute % 60)}`;
+        const aligned = day === undefined ? time : `${hour > 23 ? nextDay(day) : day}T${time}`;
+        return max !== '' && !crossesMidnight && aligned > max ? min : aligned;
+    }
+    function nextDay(day) {
+        const date = new Date(`${day}T00:00:00Z`);
+        date.setUTCDate(date.getUTCDate() + 1);
+        return date.toISOString().slice(0, 10);
     }
     /**
      * Helper controller for embedding a native iOS `UIDatePicker` / Android `DatePicker`

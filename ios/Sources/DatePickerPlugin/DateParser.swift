@@ -23,6 +23,8 @@ enum DateParser {
             return dateOnly
         }
 
+        // An ISO timestamp with an offset is an instant in every mode, like on Android and web, even when
+        // the configured format would match its Z as literal text.
         if let isoDate = parseISO(value) {
             return isoDate
         }
@@ -77,7 +79,14 @@ enum DateParser {
 
         let standard = ISO8601DateFormatter()
         standard.formatOptions = [.withInternetDateTime]
-        return standard.date(from: value)
+        if let date = standard.date(from: value) {
+            return date
+        }
+
+        let withoutSeconds = DateFormatter()
+        withoutSeconds.locale = Locale(identifier: "en_US_POSIX")
+        withoutSeconds.dateFormat = "yyyy-MM-dd'T'HH:mmXXXXX"
+        return withoutSeconds.date(from: value)
     }
 
     private static func parseDateOnly(_ value: String, options: DatePickerOptions) -> Date? {

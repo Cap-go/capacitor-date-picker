@@ -1,6 +1,7 @@
-import { DEFAULT_FORMAT, formatDate, inputTypeForMode, instantFromWallClock, matchFormat, matchWallClock, pad, partsFromDate, } from './date-format';
+import { DEFAULT_FORMAT, formatDate, inputTypeForMode, instantFromWallClock, matchFormat, matchWallClock, pad, parseInstant, partsFromDate, } from './date-format';
 /**
- * Parses a configured surface date, min or max. The explicit `format` wins, then ISO values.
+ * Parses a configured surface date, min or max. ISO timestamps with an offset are instants, then the
+ * explicit `format` wins, then other ISO values.
  * Values without an offset are wall-clock times in the configured timezone, and time-only values
  * apply to the day of `reference`.
  */
@@ -8,13 +9,13 @@ export function parseSurfaceDate(value, options, reference = new Date()) {
     if (!value) {
         return null;
     }
+    const instant = parseInstant(value);
+    if (instant !== null) {
+        return instant;
+    }
     const formatted = options.format ? matchFormat(value, options.format) : null;
     if (formatted !== null && isValid(formatted)) {
         return instantFromFields(formatted, options.timezone, reference);
-    }
-    if (/T.*(Z|[+-]\d{2}:?\d{2})$/i.test(value)) {
-        const instant = new Date(value);
-        return Number.isNaN(instant.getTime()) ? null : instant;
     }
     const wallClock = matchWallClock(value);
     if (wallClock !== null) {

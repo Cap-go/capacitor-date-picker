@@ -239,16 +239,7 @@ public final class DatePickerViewProvider implements NativeViewProvider {
                     if (updatingProgrammatically) {
                         return;
                     }
-                    commitSelection(
-                        DatePicker.combineDateAndTime(
-                            options.timeZoneValue(),
-                            options.localeValue(),
-                            year,
-                            monthOfYear,
-                            dayOfMonth,
-                            selectedCalendar.getTime()
-                        )
-                    );
+                    commitSelection(DatePickerSelection.withDay(selectedCalendar.getTime(), year, monthOfYear, dayOfMonth, options));
                 }
             );
             activeDatePicker = datePicker;
@@ -264,12 +255,7 @@ public final class DatePickerViewProvider implements NativeViewProvider {
                 if (updatingProgrammatically) {
                     return;
                 }
-                Calendar candidate = (Calendar) selectedCalendar.clone();
-                candidate.set(Calendar.HOUR_OF_DAY, hourOfDay);
-                candidate.set(Calendar.MINUTE, minute);
-                candidate.set(Calendar.SECOND, 0);
-                candidate.set(Calendar.MILLISECOND, 0);
-                Date selected = candidate.getTime();
+                Date selected = DatePickerSelection.withTime(selectedCalendar.getTime(), hourOfDay, minute, options);
                 if (hasMinuteSpinner(view) && !isTyping(view)) {
                     selected = DatePickerSelection.expandSpinnerMove(selectedCalendar.getTime(), selected, options);
                 }

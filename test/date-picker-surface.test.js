@@ -83,6 +83,31 @@ describe('web input constraints', () => {
     expect(pick('12:05')).toBe('12:05');
   });
 
+  test('carries an unaligned datetime min into the next day', async () => {
+    const options = { pickerMode: 'dateAndTime', format: "yyyy-MM-dd'T'HH:mm", timezone: 'UTC', minuteStep: 15 };
+    const { input, events, pick } = await mount({ ...options, date: '2026-05-28T10:00', min: '2026-05-27T23:55' });
+
+    expect(input.min).toBe('2026-05-28T00:00');
+    expect(pick('2026-05-28T00:00')).toBe('2026-05-28T00:00');
+    expect(pick('2026-05-28T00:10')).toBe('2026-05-28T00:00');
+    expect(events).toEqual(['2026-05-28T00:00']);
+
+    const yearEnd = await mount({ ...options, min: '2026-12-31T23:55', max: '2027-01-31T00:00' });
+    expect(yearEnd.input.min).toBe('2027-01-01T00:00');
+    const narrow = await mount({ ...options, min: '2026-05-27T23:50', max: '2026-05-27T23:58' });
+    expect(narrow.input.min).toBe('2026-05-27T23:50');
+  });
+
+  test('carries a time min past midnight only when the range crosses it', async () => {
+    const overnight = await mount({ ...TIME, date: '01:00', min: '23:55', max: '06:00', minuteStep: 15 });
+    expect(overnight.input.min).toBe('00:00');
+    expect(overnight.pick('00:15')).toBe('00:15');
+    expect(overnight.pick('00:20')).toBe('00:15');
+
+    const evening = await mount({ ...TIME, min: '23:55', minuteStep: 15 });
+    expect(evening.input.min).toBe('23:55');
+  });
+
   test('restarts steps that do not divide an hour every hour', async () => {
     const { input, pick } = await mount({ ...TIME, minuteStep: 7 });
 

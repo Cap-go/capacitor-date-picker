@@ -41,7 +41,9 @@ export interface DatePickerBaseOptions {
     theme?: DatePickerTheme;
     /**
      * IANA timezone identifier, GMT offset, or UTC. Date-only values stay on the
-     * chosen calendar day instead of drifting across timezones.
+     * chosen calendar day instead of drifting across timezones. ISO values with an
+     * offset, such as `2026-05-27T23:00:00Z`, are instants in every mode, even when
+     * `format` contains a literal `Z`; other values are wall-clock times.
      */
     timezone?: string;
     /**

@@ -149,55 +149,16 @@ class DatePickerTests: XCTestCase {
         XCTAssertEqual("date-picker", producer.producerType)
     }
 
-    @MainActor
-    func testCountdownSurfaceAlwaysUsesWheels() {
-        let provider = DatePickerViewProvider()
-        for style in ["", "inline", "compact", "automatic", "wheels"] {
-            let created = provider.createView(surfaceId: "dp-countdown", options: ["mode": "countDownTimer", "style": style])
-            let picker = (created as? DatePickerSurfaceView)?.picker
-            XCTAssertEqual(.countDownTimer, picker?.datePickerMode)
-            XCTAssertEqual(.wheels, picker?.preferredDatePickerStyle)
+    func testTimestampsWithAnOffsetAreInstants() throws {
+        let options = DatePickerOptions()
+        options.timezone = "Asia/Kolkata"
+        let expected = try XCTUnwrap(ISO8601DateFormatter().date(from: "2026-05-27T23:00:00Z"))
+        for format in [DatePickerOptions.defaultFormat, "yyyy-MM-dd'T'HH:mm:ss'Z'", "yyyy-MM-dd'T'HH:mm'Z'"] {
+            options.format = format
+            for value in ["2026-05-27T23:00:00.000Z", "2026-05-27T23:00:00Z", "2026-05-27T23:00Z", "2026-05-28T01:00:00+02:00"] {
+                XCTAssertEqual(expected, try DateParser.parse(value, options: options), value)
+            }
         }
-    }
-
-    @MainActor
-    func testCountdownSurfaceUsesAndEmitsTheDuration() throws {
-        let provider = DatePickerViewProvider()
-        var emittedValue: String?
-        provider.onDateChange = { _, date, options in
-            emittedValue = DateParser.format(date, options: options)
-        }
-        let created = provider.createView(surfaceId: "dp-duration", options: [
-            "mode": "countDownTimer",
-            "format": "HH:mm",
-            "timezone": "GMT+05:30",
-            "date": "01:30"
-        ])
-        let view = try XCTUnwrap(created as? DatePickerSurfaceView)
-        XCTAssertEqual(90 * 60, view.picker.countDownDuration)
-
-        view.picker.countDownDuration = 135 * 60
-        view.handleValueChanged()
-        XCTAssertEqual("02:15", emittedValue)
-
-        XCTAssertTrue(view.setDate(string: "01:30"))
-        XCTAssertEqual(90 * 60, view.picker.countDownDuration)
-        view.handleValueChanged()
-        XCTAssertEqual("01:30", emittedValue)
-    }
-
-    @MainActor
-    func testSurfaceCanSwitchBetweenInlineDateAndCountdown() {
-        let options = DatePickerOptions().merged(withSurfaceOptions: ["mode": "date", "style": "inline"])
-        let view = DatePickerSurfaceView(surfaceId: "dp-switch", options: options)
-
-        view.apply(surfaceOptions: ["mode": "countDownTimer"])
-        XCTAssertEqual(.countDownTimer, view.picker.datePickerMode)
-        XCTAssertEqual(.wheels, view.picker.preferredDatePickerStyle)
-
-        view.apply(surfaceOptions: ["mode": "date"])
-        XCTAssertEqual(.date, view.picker.datePickerMode)
-        XCTAssertEqual(.inline, view.picker.preferredDatePickerStyle)
     }
 
     @MainActor

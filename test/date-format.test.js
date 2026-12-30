@@ -1,6 +1,6 @@
 import { describe, expect, test } from 'bun:test';
 
-import { dateFromInput, formatDate, inputValue, minMaxValue } from '../src/date-format';
+import { DEFAULT_FORMAT, dateFromInput, formatDate, inputValue, minMaxValue } from '../src/date-format';
 import { formatSurfaceDate, fromInputValue, parseSurfaceDate, toInputValue } from '../src/surface-date';
 
 const NOON = '2026-05-27T12:00:00Z';
@@ -50,4 +50,34 @@ describe('fixed GMT/UTC offsets', () => {
     expect(toInputValue(new Date('2026-05-27T20:00:00Z'), 'date', 'GMT+05:30')).toBe('2026-05-28');
     expect(toInputValue(new Date('2026-05-27T02:00:00Z'), 'date', 'GMT-04:00')).toBe('2026-05-26');
   });
+});
+
+describe('timestamps with an offset', () => {
+  test.each([
+    '2026-05-27T23:00:00.000Z',
+    '2026-05-27T23:00:00Z',
+    '2026-05-27T23:00Z',
+    '2026-05-28T01:00:00.000+02:00',
+    '2026-05-28T01:00:00+0200',
+    '2026-05-28T01:00:00+02',
+  ])('%s is the same instant in every mode', (date) => {
+    const timezone = 'Asia/Kolkata';
+    for (const format of [DEFAULT_FORMAT, "yyyy-MM-dd'T'HH:mm:ss'Z'", 'yyyy-MM-dd']) {
+      expect(inputValue({ date, mode: 'date', format, timezone })).toBe('2026-05-28');
+      expect(inputValue({ date, mode: 'dateAndTime', format, timezone })).toBe('2026-05-28T04:30');
+      expect(parseSurfaceDate(date, { format, timezone }).toISOString()).toBe('2026-05-27T23:00:00.000Z');
+    }
+  });
+});
+
+test('keeps date-only values on their day when a DST change skips midnight', () => {
+  const options = { mode: 'date', timezone: 'America/Santiago' };
+  for (const day of ['05', '06', '07']) {
+    expect(inputValue({ ...options, format: 'yyyy-MM-dd', date: `2026-09-${day}` })).toBe(`2026-09-${day}`);
+    expect(inputValue({ ...options, format: 'dd/MM/yyyy', date: `${day}/09/2026` })).toBe(`2026-09-${day}`);
+    expect(minMaxValue(`2026-09-${day}`, 'date', 'yyyy-MM-dd', options.timezone)).toBe(`2026-09-${day}`);
+  }
+  // An explicit hour is kept.
+  const format = 'dd/MM/yyyy HH:mm';
+  expect(inputValue({ ...options, mode: 'dateAndTime', format, date: '07/09/2026 00:00' })).toBe('2026-09-07T00:00');
 });

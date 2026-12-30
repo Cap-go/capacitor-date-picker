@@ -4,7 +4,8 @@ interface SurfaceDateOptions {
     timezone?: string;
 }
 /**
- * Parses a configured surface date, min or max. The explicit `format` wins, then ISO values.
+ * Parses a configured surface date, min or max. ISO timestamps with an offset are instants, then the
+ * explicit `format` wins, then other ISO values.
  * Values without an offset are wall-clock times in the configured timezone, and time-only values
  * apply to the day of `reference`.
  */
