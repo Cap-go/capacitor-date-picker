@@ -98,4 +98,47 @@ class DatePickerTests: XCTestCase {
         let parsed = try XCTUnwrap(DateParser.parse("2025-07-01", options: options))
         XCTAssertEqual("2025-07-01", DateParser.format(parsed, options: options))
     }
+
+    @MainActor
+    func testViewProviderCreatesConfiguredDatePickerAndEmitsChange() {
+        let provider = DatePickerViewProvider()
+        var emittedSurfaceId: String?
+        var emittedValue: String?
+        provider.onDateChange = { surfaceId, date, options in
+            emittedSurfaceId = surfaceId
+            emittedValue = DateParser.format(date, options: options)
+        }
+
+        let created = provider.createView(surfaceId: "dp-1", options: [
+            "mode": "date",
+            "style": "wheels",
+            "theme": "dark",
+            "format": "yyyy-MM-dd",
+            "date": "2026-05-27",
+            "min": "2026-01-01",
+            "max": "2026-12-31"
+        ])
+
+        guard let surfaceView = created as? DatePickerSurfaceView else {
+            return XCTFail("Expected DatePickerSurfaceView")
+        }
+
+        XCTAssertEqual("date-picker-view", provider.viewType)
+        XCTAssertEqual(.date, surfaceView.picker.datePickerMode)
+        XCTAssertEqual(.wheels, surfaceView.picker.preferredDatePickerStyle)
+        XCTAssertEqual(.dark, surfaceView.overrideUserInterfaceStyle)
+        XCTAssertNotNil(surfaceView.picker.minimumDate)
+        XCTAssertNotNil(surfaceView.picker.maximumDate)
+
+        surfaceView.picker.sendActions(for: .valueChanged)
+        XCTAssertEqual("dp-1", emittedSurfaceId)
+        XCTAssertEqual("2026-05-27", emittedValue)
+
+        provider.destroyView(surfaceId: "dp-1", view: surfaceView)
+    }
+
+    func testSurfaceProducerUsesExpectedProducerType() {
+        let producer = DatePickerSurfaceProducer(viewProvider: DatePickerViewProvider())
+        XCTAssertEqual("date-picker", producer.producerType)
+    }
 }

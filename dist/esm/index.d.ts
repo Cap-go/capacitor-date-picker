@@ -1,4 +1,3 @@
-import type { DatePickerPlugin } from './definitions';
-declare const DatePicker: DatePickerPlugin;
 export * from './definitions';
-export { DatePicker };
+export { DatePicker } from './plugin';
+export { DatePickerSurface, type DatePickerSurfaceConfig, type DatePickerSurfaceOptions } from './date-picker-surface';

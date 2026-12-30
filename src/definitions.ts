@@ -1,8 +1,22 @@
+import type { PluginListenerHandle } from '@capacitor/core';
+
 export type DatePickerMode = 'time' | 'date' | 'dateAndTime' | 'countDownTimer' | 'yearAndMonth' | 'range';
 
 export type DatePickerTheme = 'light' | 'dark' | 'auto' | string;
 
 export type DatePickerIosStyle = 'wheels' | 'inline' | 'compact' | 'automatic';
+
+/**
+ * Embedded rendering mode for `DatePickerSurface`.
+ * - `'canvas'`: Mode A offscreen native picker streamed into a DOM `<canvas>` with stacked alpha.
+ * - `'same-layer'`: Mode B genuine inline native `UIDatePicker` / Android `DatePicker` hosted via `NativeViewController`.
+ */
+export type DatePickerSurfaceMode = 'canvas' | 'same-layer';
+
+/**
+ * Picker modes supported by embedded `DatePickerSurface` views.
+ */
+export type DatePickerSurfacePickerMode = Exclude<DatePickerMode, 'range'>;
 
 export interface DatePickerBaseOptions {
   /**
@@ -182,6 +196,26 @@ export interface PluginVersionResult {
   version: string;
 }
 
+/**
+ * Event payload emitted when an embedded native `DatePickerSurface` selection changes.
+ */
+export interface DatePickerChangeEvent {
+  /**
+   * Identifier of the surface or inline native view that changed.
+   */
+  surfaceId: string;
+
+  /**
+   * Formatted selected date/time string.
+   */
+  value: string;
+
+  /**
+   * Unix timestamp in milliseconds for the selected date/time.
+   */
+  timestamp: number;
+}
+
 export interface DatePickerPlugin {
   /**
    * Present the date picker.
@@ -203,4 +237,17 @@ export interface DatePickerPlugin {
    * Returns the platform implementation version marker.
    */
   getPluginVersion(): Promise<PluginVersionResult>;
+
+  /**
+   * Subscribe to selection changes emitted by embedded native `DatePickerSurface` pickers.
+   */
+  addListener(
+    eventName: 'datePickerChange',
+    listenerFunc: (event: DatePickerChangeEvent) => void,
+  ): Promise<PluginListenerHandle>;
+
+  /**
+   * Remove all listeners attached to this plugin.
+   */
+  removeAllListeners(): Promise<void>;
 }

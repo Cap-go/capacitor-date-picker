@@ -1,6 +1,10 @@
 package app.capgo.datepicker;
 
 import android.app.Activity;
+import android.content.Context;
+import app.capgo.nativesurface.core.NativeSurfaceManager;
+import app.capgo.nativesurface.core.NativeSurfaceProducerFactory;
+import app.capgo.nativesurface.core.NativeSurfaceRegistry;
 import com.getcapacitor.JSObject;
 import com.getcapacitor.Plugin;
 import com.getcapacitor.PluginCall;
@@ -14,10 +18,31 @@ public class DatePickerPlugin extends Plugin {
     private final String pluginVersion = "9.1.3";
     private DatePickerOptions options;
     private DatePicker activePicker;
+    private DatePickerViewProvider viewProvider;
 
     @Override
     public void load() {
+        super.load();
         options = DatePickerOptions.fromConfig(getConfig());
+        Context appContext = getContext() != null ? getContext().getApplicationContext() : null;
+        if (appContext != null) {
+            NativeSurfaceManager.setApplicationContext(appContext);
+        }
+        viewProvider = new DatePickerViewProvider(
+            () -> options != null ? options : new DatePickerOptions(),
+            (surfaceId, formattedValue, timestampMs) -> {
+                JSObject payload = new JSObject();
+                payload.put("surfaceId", surfaceId);
+                payload.put("value", formattedValue);
+                payload.put("timestamp", timestampMs);
+                notifyListeners("datePickerChange", payload);
+            }
+        );
+        NativeSurfaceRegistry.registerViewProvider(viewProvider);
+        NativeSurfaceRegistry.registerProducer(
+            DatePickerSurfaceProducer.PRODUCER_TYPE,
+            (NativeSurfaceProducerFactory) () -> new DatePickerSurfaceProducer(viewProvider)
+        );
     }
 
     @PluginMethod
