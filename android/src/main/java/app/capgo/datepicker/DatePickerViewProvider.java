@@ -7,8 +7,10 @@ import android.view.ContextThemeWrapper;
 import android.view.Gravity;
 import android.view.View;
 import android.view.ViewGroup;
+import android.widget.EditText;
 import android.widget.FrameLayout;
 import android.widget.LinearLayout;
+import android.widget.NumberPicker;
 import android.widget.ScrollView;
 import android.widget.TimePicker;
 import androidx.annotation.NonNull;
@@ -18,6 +20,7 @@ import java.text.ParseException;
 import java.util.Calendar;
 import java.util.Date;
 import java.util.Map;
+import java.util.TimeZone;
 import java.util.concurrent.ConcurrentHashMap;
 
 /**
@@ -73,11 +76,20 @@ public final class DatePickerViewProvider implements NativeViewProvider {
 
     static final class DatePickerSurfaceView extends FrameLayout {
 
+        private static final long TYPING_SYNC_DELAY_MS = 800L;
+
         private final String surfaceId;
         private final OnDateChangeListener onDateChangeListener;
         private DatePickerOptions options;
         private Calendar selectedCalendar;
         private boolean updatingProgrammatically = false;
+        private final Runnable syncWidgets = this::syncWidgets;
+
+        @Nullable
+        private android.widget.DatePicker activeDatePicker;
+
+        @Nullable
+        private TimePicker activeTimePicker;
 
         @Nullable
         private Runnable onVisualChange;
@@ -92,7 +104,7 @@ public final class DatePickerViewProvider implements NativeViewProvider {
             this.surfaceId = surfaceId;
             this.options = initialOptions;
             this.onDateChangeListener = onDateChangeListener;
-            this.selectedCalendar = calendarFor(initialOptions.date != null ? initialOptions.date : new Date(), initialOptions);
+            this.selectedCalendar = selectionFor(initialOptions.date != null ? initialOptions.date : new Date(), initialOptions);
             rebuildView();
         }
 
@@ -103,9 +115,9 @@ public final class DatePickerViewProvider implements NativeViewProvider {
         void applyOptions(@NonNull Map<String, String> surfaceOptions) {
             this.options = this.options.copyWithSurfaceOptions(surfaceOptions);
             if (surfaceOptions.containsKey("date") && this.options.date != null) {
-                this.selectedCalendar = calendarFor(this.options.date, this.options);
+                this.selectedCalendar = selectionFor(this.options.date, this.options);
             } else {
-                this.selectedCalendar = calendarFor(this.selectedCalendar.getTime(), this.options);
+                this.selectedCalendar = selectionFor(this.selectedCalendar.getTime(), this.options);
             }
             rebuildView();
             notifyVisualChange();
@@ -118,7 +130,7 @@ public final class DatePickerViewProvider implements NativeViewProvider {
                     return false;
                 }
                 options.date = parsed;
-                selectedCalendar = calendarFor(parsed, options);
+                selectedCalendar = selectionFor(parsed, options);
                 rebuildView();
                 notifyVisualChange();
                 return true;
@@ -130,6 +142,9 @@ public final class DatePickerViewProvider implements NativeViewProvider {
         private void rebuildView() {
             updatingProgrammatically = true;
             try {
+                removeCallbacks(syncWidgets);
+                activeDatePicker = null;
+                activeTimePicker = null;
                 removeAllViews();
                 applyBackground();
 
@@ -191,10 +206,10 @@ public final class DatePickerViewProvider implements NativeViewProvider {
         private android.widget.DatePicker buildDatePicker(@NonNull Context themedContext) {
             android.widget.DatePicker datePicker = new android.widget.DatePicker(themedContext);
             if (options.min != null) {
-                datePicker.setMinDate(options.min.getTime());
+                datePicker.setMinDate(widgetDay(options.min, false));
             }
             if (options.max != null) {
-                datePicker.setMaxDate(options.max.getTime());
+                datePicker.setMaxDate(widgetDay(options.max, true));
             }
             datePicker.init(
                 selectedCalendar.get(Calendar.YEAR),
@@ -204,45 +219,107 @@ public final class DatePickerViewProvider implements NativeViewProvider {
                     if (updatingProgrammatically) {
                         return;
                     }
-                    Date updated = DatePicker.combineDateAndTime(
-                        options.timeZoneValue(),
-                        options.localeValue(),
-                        year,
-                        monthOfYear,
-                        dayOfMonth,
-                        selectedCalendar.getTime()
+                    commitSelection(
+                        DatePicker.combineDateAndTime(
+                            options.timeZoneValue(),
+                            options.localeValue(),
+                            year,
+                            monthOfYear,
+                            dayOfMonth,
+                            selectedCalendar.getTime()
+                        )
                     );
-                    selectedCalendar.setTime(updated);
-                    options.date = updated;
-                    emitChange(updated);
-                    notifyVisualChange();
                 }
             );
+            activeDatePicker = datePicker;
             return datePicker;
         }
 
         private TimePicker buildTimePicker(@NonNull Context themedContext) {
             TimePicker timePicker = new TimePicker(themedContext);
             timePicker.setIs24HourView(options.is24h);
-            int initialHour = selectedCalendar.get(Calendar.HOUR_OF_DAY);
-            int initialMinute = snapMinute(selectedCalendar.get(Calendar.MINUTE), options.minuteStep);
-            timePicker.setHour(initialHour);
-            timePicker.setMinute(initialMinute);
+            timePicker.setHour(selectedCalendar.get(Calendar.HOUR_OF_DAY));
+            timePicker.setMinute(selectedCalendar.get(Calendar.MINUTE));
             timePicker.setOnTimeChangedListener((view, hourOfDay, minute) -> {
                 if (updatingProgrammatically) {
                     return;
                 }
-                int snapped = snapMinute(minute, options.minuteStep);
-                selectedCalendar.set(Calendar.HOUR_OF_DAY, hourOfDay);
-                selectedCalendar.set(Calendar.MINUTE, snapped);
-                selectedCalendar.set(Calendar.SECOND, 0);
-                selectedCalendar.set(Calendar.MILLISECOND, 0);
-                Date updated = selectedCalendar.getTime();
-                options.date = updated;
-                emitChange(updated);
-                notifyVisualChange();
+                Calendar candidate = (Calendar) selectedCalendar.clone();
+                candidate.set(Calendar.HOUR_OF_DAY, hourOfDay);
+                candidate.set(Calendar.MINUTE, minute);
+                candidate.set(Calendar.SECOND, 0);
+                candidate.set(Calendar.MILLISECOND, 0);
+                Date selected = candidate.getTime();
+                if (hasMinuteSpinner(view) && !isTyping(view)) {
+                    selected = DatePickerSelection.expandSpinnerMove(selectedCalendar.getTime(), selected, options);
+                }
+                commitSelection(selected);
             });
+            activeTimePicker = timePicker;
             return timePicker;
+        }
+
+        /** Stores the normalized selection, shows it in the widgets, and emits it when it changed. */
+        private void commitSelection(@NonNull Date candidate) {
+            Date updated = DatePickerSelection.normalize(candidate, options);
+            boolean changed = !updated.equals(selectedCalendar.getTime());
+            selectedCalendar.setTime(updated);
+            options.date = updated;
+
+            removeCallbacks(syncWidgets);
+            if (activeTimePicker != null && isTyping(activeTimePicker)) {
+                // Rewriting a field between two typed digits would make values such as 45 impossible to enter.
+                postDelayed(syncWidgets, TYPING_SYNC_DELAY_MS);
+            } else {
+                syncWidgets();
+            }
+
+            if (changed) {
+                emitChange(updated);
+            }
+            notifyVisualChange();
+        }
+
+        private void syncWidgets() {
+            boolean wasUpdating = updatingProgrammatically;
+            updatingProgrammatically = true;
+            try {
+                if (activeDatePicker != null) {
+                    activeDatePicker.updateDate(
+                        selectedCalendar.get(Calendar.YEAR),
+                        selectedCalendar.get(Calendar.MONTH),
+                        selectedCalendar.get(Calendar.DAY_OF_MONTH)
+                    );
+                }
+                if (activeTimePicker != null) {
+                    activeTimePicker.setHour(selectedCalendar.get(Calendar.HOUR_OF_DAY));
+                    activeTimePicker.setMinute(selectedCalendar.get(Calendar.MINUTE));
+                }
+            } finally {
+                updatingProgrammatically = wasUpdating;
+            }
+        }
+
+        private static boolean isTyping(@NonNull TimePicker timePicker) {
+            return timePicker.isAttachedToWindow() && timePicker.findFocus() instanceof EditText;
+        }
+
+        private static boolean hasMinuteSpinner(@NonNull TimePicker timePicker) {
+            int minuteId = timePicker.getResources().getIdentifier("minute", "id", "android");
+            return minuteId != 0 && timePicker.findViewById(minuteId) instanceof NumberPicker;
+        }
+
+        /** The framework widget reads its limits in the device timezone; keep the configured calendar day. */
+        private long widgetDay(@NonNull Date bound, boolean endOfDay) {
+            Calendar source = DatePickerSelection.calendar(bound, options);
+            Calendar day = Calendar.getInstance(TimeZone.getDefault());
+            day.clear();
+            day.set(source.get(Calendar.YEAR), source.get(Calendar.MONTH), source.get(Calendar.DAY_OF_MONTH));
+            if (endOfDay) {
+                day.add(Calendar.DAY_OF_MONTH, 1);
+                day.add(Calendar.MILLISECOND, -1);
+            }
+            return day.getTimeInMillis();
         }
 
         private void emitChange(@NonNull Date date) {
@@ -261,10 +338,8 @@ public final class DatePickerViewProvider implements NativeViewProvider {
             }
         }
 
-        private static Calendar calendarFor(@NonNull Date date, @NonNull DatePickerOptions options) {
-            Calendar calendar = Calendar.getInstance(options.timeZoneValue(), options.localeValue());
-            calendar.setTime(date);
-            return calendar;
+        private static Calendar selectionFor(@NonNull Date date, @NonNull DatePickerOptions options) {
+            return DatePickerSelection.calendar(DatePickerSelection.normalize(date, options), options);
         }
 
         private static Context themedLocalizedContext(@NonNull Context base, @NonNull DatePickerOptions options) {
@@ -274,14 +349,6 @@ public final class DatePickerViewProvider implements NativeViewProvider {
             ContextThemeWrapper wrapper = new ContextThemeWrapper(base, themeRes);
             wrapper.applyOverrideConfiguration(configuration);
             return wrapper;
-        }
-
-        private static int snapMinute(int minute, int step) {
-            if (step <= 1) {
-                return minute;
-            }
-            int snapped = Math.round((float) minute / step) * step;
-            return Math.min(59, Math.max(0, snapped % 60));
         }
     }
 }

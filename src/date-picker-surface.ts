@@ -7,6 +7,7 @@ import {
   type SendSurfaceCommandResult,
 } from '@capgo/capacitor-native-surface';
 
+import { inputTypeForMode, stepValue } from './date-format';
 import type {
   DatePickerChangeEvent,
   DatePickerIosStyle,
@@ -15,6 +16,7 @@ import type {
   DatePickerTheme,
 } from './definitions';
 import { DatePicker } from './plugin';
+import { formatSurfaceDate, fromInputValue, parseSurfaceDate, toInputValue } from './surface-date';
 
 /**
  * Dynamic picker options that can be applied when creating or updating a `DatePickerSurface`.
@@ -28,6 +30,7 @@ export interface DatePickerSurfaceConfig {
   pickerMode?: DatePickerSurfacePickerMode;
   /**
    * iOS `UIDatePicker` style (`'inline'`, `'wheels'`, `'compact'`, or `'automatic'`).
+   * `countDownTimer` always uses `'wheels'`, the only style iOS supports for it.
    *
    * @default 'inline'
    */
@@ -144,7 +147,12 @@ export class DatePickerSurface {
   private viewController: NativeViewController | null = null;
   private changeListener: PluginListenerHandle | null = null;
   private webInput: HTMLInputElement | null = null;
+  private selection: { source: string; date: Date } | null = null;
   private started = false;
+  /** Identifies the current start or stop call, so an outdated startup can tell it was superseded. */
+  private generation = 0;
+  private startPromise: Promise<void> | null = null;
+  private stopPromise: Promise<void> | null = null;
 
   constructor(target: HTMLCanvasElement | HTMLElement, options: DatePickerSurfaceOptions = {}) {
     this.target = target;
@@ -153,7 +161,7 @@ export class DatePickerSurface {
     this.surfaceId = options.surfaceId ?? `datepicker_${Math.random().toString(36).slice(2, 10)}`;
     this.config = {
       pickerMode: options.pickerMode ?? 'date',
-      style: options.style ?? 'inline',
+      style: options.style ?? (options.pickerMode === 'countDownTimer' ? undefined : 'inline'),
       date: options.date,
       min: options.min,
       max: options.max,
@@ -173,7 +181,10 @@ export class DatePickerSurface {
    * or mounts a web preview fallback when running outside a native runtime.
    */
   public async start(): Promise<void> {
-    if (this.started) return;
+    if (this.started) {
+      await this.startPromise;
+      return;
+    }
     this.started = true;
 
     if (!Capacitor.isNativePlatform()) {
@@ -181,11 +192,45 @@ export class DatePickerSurface {
       return;
     }
 
+    this.generation += 1;
+    const attempt = this.startNative(this.generation, this.stopPromise);
+    this.startPromise = attempt;
+    try {
+      await attempt;
+    } finally {
+      if (this.startPromise === attempt) {
+        this.startPromise = null;
+      }
+    }
+  }
+
+  private async startNative(generation: number, pendingStop: Promise<void> | null): Promise<void> {
+    try {
+      await pendingStop;
+      if (generation !== this.generation) return;
+      await this.createNativeResources(generation);
+    } catch (error) {
+      // Leave nothing behind, so a later start() can retry.
+      await this.releaseResources();
+      if (generation === this.generation) {
+        this.started = false;
+      }
+      throw error;
+    }
+  }
+
+  private async createNativeResources(generation: number): Promise<void> {
+    if (this.mode === 'canvas' && !(this.target instanceof HTMLCanvasElement)) {
+      throw new Error('DatePickerSurface in "canvas" mode requires an HTMLCanvasElement target.');
+    }
+
     this.changeListener = await DatePicker.addListener('datePickerChange', (event: DatePickerChangeEvent) => {
       if (event.surfaceId === this.surfaceId) {
         this.options.onChange?.(event);
       }
     });
+    // stop() waits for this startup and then releases whatever it created.
+    if (generation !== this.generation) return;
 
     const nativeOptions: Record<string, string> = {
       ...this.options.options,
@@ -204,13 +249,7 @@ export class DatePickerSurface {
       return;
     }
 
-    if (!(this.target instanceof HTMLCanvasElement)) {
-      this.started = false;
-      await this.cleanupListener();
-      throw new Error('DatePickerSurface in "canvas" mode requires an HTMLCanvasElement target.');
-    }
-
-    this.client = new NativeSurfaceClient(this.target, {
+    this.client = new NativeSurfaceClient(this.target as HTMLCanvasElement, {
       ...this.options,
       surfaceId: this.surfaceId,
       producer: 'date-picker',
@@ -224,45 +263,62 @@ export class DatePickerSurface {
    * Stops the surface stream or unmounts the inline native view and cleans up listeners.
    */
   public async stop(): Promise<void> {
-    if (!this.started) return;
+    if (!this.started) {
+      await this.stopPromise;
+      return;
+    }
     this.started = false;
+    this.generation += 1;
 
-    await this.cleanupListener();
-
-    if (this.webInput) {
-      this.webInput.remove();
-      this.webInput = null;
+    const pendingStart = this.startPromise;
+    const attempt = (async () => {
+      // A startup error is reported by start(); here it only has to settle before the cleanup.
+      await pendingStart?.catch(() => undefined);
+      await this.releaseResources();
+    })();
+    this.stopPromise = attempt;
+    try {
+      await attempt;
+    } finally {
+      if (this.stopPromise === attempt) {
+        this.stopPromise = null;
+      }
     }
+  }
 
-    if (this.viewController) {
-      await this.viewController.unmount();
-      this.viewController = null;
-    }
+  private async releaseResources(): Promise<void> {
+    const { changeListener, webInput, viewController, client } = this;
+    this.changeListener = null;
+    this.webInput = null;
+    this.viewController = null;
+    this.client = null;
 
-    if (this.client) {
-      await this.client.stop();
-      this.client = null;
-    }
+    webInput?.remove();
+    await changeListener?.remove().catch(() => undefined);
+    await viewController?.unmount();
+    await client?.stop();
   }
 
   /**
    * Programmatically updates the selected date on an active Mode A canvas surface (or web fallback).
+   * Rejects when the native picker cannot apply the date.
    */
   public async setDate(date: string): Promise<void> {
+    if (this.client) {
+      const { result } = await this.client.sendCommand('setDate', { date });
+      if (result?.ok === false) {
+        throw new Error(typeof result.error === 'string' ? result.error : `Unable to set date: ${date}`);
+      }
+    }
     this.config.date = date;
 
     if (this.webInput) {
-      this.webInput.value = toWebInputValue(date, this.config.pickerMode ?? 'date');
+      this.configureWebInput(this.webInput);
       return;
     }
 
     if (!Capacitor.isNativePlatform()) {
       this.drawWebCanvasFallback();
-      return;
-    }
-
-    if (this.client) {
-      await this.client.sendCommand('setDate', { date });
     }
   }
 
@@ -331,13 +387,6 @@ export class DatePickerSurface {
     return this.client.sendCommand(command, payload);
   }
 
-  private async cleanupListener(): Promise<void> {
-    if (this.changeListener) {
-      await this.changeListener.remove().catch(() => undefined);
-      this.changeListener = null;
-    }
-  }
-
   private startWebFallback(): void {
     if (this.target instanceof HTMLCanvasElement) {
       this.drawWebCanvasFallback();
@@ -357,13 +406,14 @@ export class DatePickerSurface {
 
     input.addEventListener('change', () => {
       if (!input.value) return;
-      const parsed = new Date(input.value);
-      const timestamp = Number.isNaN(parsed.getTime()) ? Date.now() : parsed.getTime();
-      this.config.date = input.value;
+      const selected = fromInputValue(input.value, this.config, this.selectedDate() ?? new Date());
+      if (selected === null) return;
+      this.config.date = selected.toISOString();
+      this.selection = { source: this.config.date, date: selected };
       this.options.onChange?.({
         surfaceId: this.surfaceId,
-        value: input.value,
-        timestamp,
+        value: formatSurfaceDate(selected, this.config),
+        timestamp: selected.getTime(),
       });
     });
 
@@ -371,30 +421,32 @@ export class DatePickerSurface {
     this.webInput = input;
   }
 
+  private selectedDate(): Date | null {
+    // A value picked in the web input is already an instant; do not read it with the custom format.
+    if (this.selection !== null && this.selection.source === this.config.date) {
+      return this.selection.date;
+    }
+    return parseSurfaceDate(this.config.date, this.config);
+  }
+
   private configureWebInput(input: HTMLInputElement): void {
     const pickerMode = this.config.pickerMode ?? 'date';
-    if (pickerMode === 'time' || pickerMode === 'countDownTimer') {
-      input.type = 'time';
-    } else if (pickerMode === 'yearAndMonth') {
-      input.type = 'month';
-    } else if (pickerMode === 'date') {
-      input.type = 'date';
+    const { timezone } = this.config;
+    const selected = this.selectedDate();
+    const reference = selected ?? new Date();
+    input.type = inputTypeForMode(pickerMode);
+    input.min = toInputValue(parseSurfaceDate(this.config.min, this.config, reference), pickerMode, timezone);
+    input.max = toInputValue(parseSurfaceDate(this.config.max, this.config, reference), pickerMode, timezone);
+    if (input.type === 'time' || input.type === 'datetime-local') {
+      input.step = stepValue({ minuteStep: this.config.minuteStep });
     } else {
-      input.type = 'datetime-local';
+      // Date and month inputs count steps in days and months.
+      input.removeAttribute('step');
+    }
+    if (this.config.date) {
+      input.value = toInputValue(selected, pickerMode, timezone);
     }
 
-    if (this.config.date) {
-      input.value = toWebInputValue(this.config.date, pickerMode);
-    }
-    if (this.config.min) {
-      input.min = toWebInputValue(this.config.min, pickerMode);
-    }
-    if (this.config.max) {
-      input.max = toWebInputValue(this.config.max, pickerMode);
-    }
-    if (this.config.minuteStep && this.config.minuteStep > 1) {
-      input.step = String(this.config.minuteStep * 60);
-    }
     const isDark = this.config.theme === 'dark';
     input.style.colorScheme = isDark ? 'dark' : this.config.theme === 'auto' ? 'light dark' : 'light';
     input.style.background = this.config.bgColor ?? (isDark ? '#1c1c1e' : '#ffffff');
@@ -409,6 +461,7 @@ export class DatePickerSurface {
     const height = this.options.height ?? Math.max(160, Math.round((rect.height || 240) * dpr));
     this.target.width = width;
     this.target.height = height;
+    this.pinCanvasLayout(rect);
 
     const ctx = this.target.getContext('2d', { alpha: true });
     if (!ctx) return;
@@ -441,18 +494,18 @@ export class DatePickerSurface {
     ctx.font = `400 ${Math.round(13 * dpr)}px system-ui, -apple-system, sans-serif`;
     ctx.fillText(this.config.date ?? new Date().toISOString().slice(0, 10), width / 2, height / 2 + 16 * dpr);
   }
-}
 
-function toWebInputValue(value: string, mode: DatePickerSurfacePickerMode): string {
-  if (mode === 'date') {
-    return value.slice(0, 10);
+  /**
+   * Without CSS dimensions a canvas is laid out at its backing size, so scaling the backing size by
+   * the pixel ratio would enlarge it on every redraw. Pin the original layout size in that case.
+   */
+  private pinCanvasLayout(before: DOMRect): void {
+    const after = this.target.getBoundingClientRect();
+    if (this.options.width === undefined && before.width > 0 && Math.abs(after.width - before.width) > 1) {
+      this.target.style.width = `${before.width}px`;
+    }
+    if (this.options.height === undefined && before.height > 0 && Math.abs(after.height - before.height) > 1) {
+      this.target.style.height = `${before.height}px`;
+    }
   }
-  if (mode === 'yearAndMonth') {
-    return value.slice(0, 7);
-  }
-  if (mode === 'time' || mode === 'countDownTimer') {
-    const timeMatch = /(\d{2}:\d{2})/.exec(value);
-    return timeMatch ? timeMatch[1] : value;
-  }
-  return value.slice(0, 16);
 }

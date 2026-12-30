@@ -42,10 +42,8 @@ public final class DatePickerSurfaceProducer: UIViewSurfaceProducer {
             guard let dateValue = payload["date"], !dateValue.isEmpty else {
                 return ["ok": false, "error": "date is required"]
             }
-            Task { @MainActor [weak self] in
-                guard let self, let view = self.surfaceView else { return }
-                _ = view.setDate(string: dateValue)
-                self.setNeedsRender()
+            if let error = setDateOnMainThread(dateValue) {
+                return ["ok": false, "error": error]
             }
             return ["ok": true]
         case "update", "configure":
@@ -60,6 +58,27 @@ public final class DatePickerSurfaceProducer: UIViewSurfaceProducer {
             return ["ok": true]
         default:
             return super.handleCommand(command, payload: payload)
+        }
+    }
+
+    /// Applies the date on the main thread and waits, so a rejected date is reported to the caller.
+    /// Returns an error message, or `nil` when the date was accepted.
+    private func setDateOnMainThread(_ dateValue: String) -> String? {
+        let apply: @MainActor () -> String? = {
+            guard let view = self.surfaceView else {
+                return "date picker is not ready"
+            }
+            guard view.setDate(string: dateValue) else {
+                return "Unable to parse date: \(dateValue)"
+            }
+            self.setNeedsRender()
+            return nil
+        }
+        if Thread.isMainThread {
+            return MainActor.assumeIsolated(apply)
+        }
+        return DispatchQueue.main.sync {
+            MainActor.assumeIsolated(apply)
         }
     }
 }

@@ -11,6 +11,10 @@ import app.capgo.nativesurface.core.NativeSurfaceConfig;
 import java.lang.ref.WeakReference;
 import java.util.HashMap;
 import java.util.Map;
+import java.util.concurrent.ExecutionException;
+import java.util.concurrent.FutureTask;
+import java.util.concurrent.TimeUnit;
+import java.util.concurrent.TimeoutException;
 
 /**
  * Mode A {@link AndroidViewSurfaceProducer} rendering a native Android DatePicker/TimePicker
@@ -20,6 +24,7 @@ import java.util.Map;
 public final class DatePickerSurfaceProducer extends AndroidViewSurfaceProducer {
 
     public static final String PRODUCER_TYPE = "date-picker";
+    private static final long SET_DATE_TIMEOUT_MS = 5000L;
 
     private final DatePickerViewProvider viewProvider;
 
@@ -64,21 +69,9 @@ public final class DatePickerSurfaceProducer extends AndroidViewSurfaceProducer 
         if ("setDate".equals(command)) {
             String dateValue = payload.get("date");
             if (dateValue == null || dateValue.isEmpty()) {
-                Map<String, Object> error = new HashMap<>();
-                error.put("ok", false);
-                error.put("error", "date is required");
-                return error;
+                return failure("date is required");
             }
-            getMainHandler().post(() -> {
-                DatePickerViewProvider.DatePickerSurfaceView view = surfaceViewRef != null ? surfaceViewRef.get() : null;
-                if (view != null) {
-                    view.setDate(dateValue);
-                    setNeedsRender();
-                }
-            });
-            Map<String, Object> ok = new HashMap<>();
-            ok.put("ok", true);
-            return ok;
+            return setDateOnMainThread(dateValue);
         }
         if ("update".equals(command) || "configure".equals(command)) {
             Map<String, String> copy = new HashMap<>(payload);
@@ -100,5 +93,51 @@ public final class DatePickerSurfaceProducer extends AndroidViewSurfaceProducer 
             return ok;
         }
         return super.handleCommand(command, payload);
+    }
+
+    /** Runs on the main thread and waits, so a rejected date is reported to the caller. */
+    private Map<String, Object> setDateOnMainThread(@NonNull String dateValue) {
+        FutureTask<String> task = new FutureTask<>(() -> {
+            DatePickerViewProvider.DatePickerSurfaceView view = surfaceViewRef != null ? surfaceViewRef.get() : null;
+            if (view == null) {
+                return "date picker is not ready";
+            }
+            if (!view.setDate(dateValue)) {
+                return "Unable to parse date: " + dateValue;
+            }
+            setNeedsRender();
+            return null;
+        });
+        if (Looper.myLooper() == Looper.getMainLooper()) {
+            task.run();
+        } else {
+            getMainHandler().post(task);
+        }
+
+        try {
+            String error = task.get(SET_DATE_TIMEOUT_MS, TimeUnit.MILLISECONDS);
+            if (error != null) {
+                return failure(error);
+            }
+            Map<String, Object> ok = new HashMap<>();
+            ok.put("ok", true);
+            return ok;
+        } catch (InterruptedException e) {
+            task.cancel(false);
+            Thread.currentThread().interrupt();
+            return failure("setDate was interrupted");
+        } catch (ExecutionException e) {
+            return failure("setDate failed: " + e.getCause());
+        } catch (TimeoutException e) {
+            task.cancel(false);
+            return failure("setDate timed out");
+        }
+    }
+
+    private static Map<String, Object> failure(@NonNull String message) {
+        Map<String, Object> error = new HashMap<>();
+        error.put("ok", false);
+        error.put("error", message);
+        return error;
     }
 }

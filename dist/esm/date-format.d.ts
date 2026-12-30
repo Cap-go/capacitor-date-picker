@@ -1,0 +1,27 @@
+import type { DatePickerMode, DatePickerOptions } from './definitions';
+export declare const DEFAULT_FORMAT = "yyyy-MM-dd'T'HH:mm:ss.SSS'Z'";
+export interface DateParts {
+    year: number;
+    month: number;
+    day: number;
+    hour: number;
+    minute: number;
+    second: number;
+    millisecond: number;
+}
+export declare function inputTypeForMode(mode: DatePickerMode): string;
+export declare function inputValue(options: DatePickerOptions & {
+    mode: DatePickerMode;
+    format: string;
+}): string;
+export declare function minMaxValue(value: string | undefined, mode: DatePickerMode, format: string): string;
+export declare function stepValue(options: DatePickerOptions): string;
+export declare function dateFromInput(value: string, mode: DatePickerMode): Date | null;
+/** Reads the fields named by `format` from `value`, or returns null when it does not match. */
+export declare function matchFormat(value: string, format: string): Partial<DateParts> | null;
+export declare function formatDate(date: Date, options: DatePickerOptions & {
+    format: string;
+}): string;
+export declare function partsFromDate(date: Date, timezone?: string): DateParts;
+export declare function sanitizeStep(step: number | undefined): number;
+export declare function pad(value: number, length?: number): string;

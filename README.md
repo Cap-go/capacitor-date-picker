@@ -88,7 +88,7 @@ This is Capgo's maintained alternative to `@capacitor-community/date-picker`. Th
 v9 of `@capgo/capacitor-date-picker` targets Capacitor 9. Update Capacitor and this plugin together, then sync the native projects:
 
 ```bash
-npm install @capacitor/core@^9.0.0 @capacitor/cli@^9.0.0 @capacitor/ios@^9.0.0 @capacitor/android@^9.0.0 @capgo/capacitor-date-picker@^9.0.0
+npm install @capacitor/core@^9.0.0 @capacitor/cli@^9.0.0 @capacitor/ios@^9.0.0 @capacitor/android@^9.0.0 @capgo/capacitor-date-picker@^9.0.0 @capgo/capacitor-native-surface@^9.0.0
 npx cap sync
 ```
 
@@ -122,9 +122,22 @@ Use the `capacitor-plugins` skill from `cap-go/capacitor-skills` to install the 
 If you prefer Manual Setup, install the plugin by running the following commands and follow the platform-specific instructions below:
 
 ```bash
-npm install @capgo/capacitor-date-picker
+npm install @capgo/capacitor-date-picker @capgo/capacitor-native-surface
 npx cap sync
 ```
+
+`@capgo/capacitor-native-surface` must be a direct dependency of your app, even if you only use the modal picker: `npx cap sync` only links the plugins listed in your app's own `package.json`, and the Android build fails without it.
+
+### Upgrading from 9.1.x or earlier
+
+Add the new dependency when you update the plugin, then sync:
+
+```bash
+npm install @capgo/capacitor-date-picker@latest @capgo/capacitor-native-surface@^9.0.0
+npx cap sync
+```
+
+Apps that load `dist/plugin.js` with a script tag need no extra script; the web code of native-surface is bundled in it.
 
 ## Usage
 

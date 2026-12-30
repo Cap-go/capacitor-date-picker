@@ -1,3 +1,8 @@
+#if canImport(CapgoNativeSurfaceCore)
+import CapgoNativeSurfaceCore
+#elseif canImport(CapgoCapacitorNativeSurface)
+import CapgoCapacitorNativeSurface
+#endif
 import UIKit
 import XCTest
 @testable import DatePickerPlugin
@@ -140,5 +145,50 @@ class DatePickerTests: XCTestCase {
     func testSurfaceProducerUsesExpectedProducerType() {
         let producer = DatePickerSurfaceProducer(viewProvider: DatePickerViewProvider())
         XCTAssertEqual("date-picker", producer.producerType)
+    }
+
+    @MainActor
+    func testCountdownSurfaceAlwaysUsesWheels() {
+        let provider = DatePickerViewProvider()
+        for style in ["", "inline", "compact", "automatic", "wheels"] {
+            let created = provider.createView(surfaceId: "dp-countdown", options: ["mode": "countDownTimer", "style": style])
+            let picker = (created as? DatePickerSurfaceView)?.picker
+            XCTAssertEqual(.countDownTimer, picker?.datePickerMode)
+            XCTAssertEqual(.wheels, picker?.preferredDatePickerStyle)
+        }
+    }
+
+    @MainActor
+    func testSurfaceCanSwitchBetweenInlineDateAndCountdown() {
+        let options = DatePickerOptions().merged(withSurfaceOptions: ["mode": "date", "style": "inline"])
+        let view = DatePickerSurfaceView(surfaceId: "dp-switch", options: options)
+
+        view.apply(surfaceOptions: ["mode": "countDownTimer"])
+        XCTAssertEqual(.countDownTimer, view.picker.datePickerMode)
+        XCTAssertEqual(.wheels, view.picker.preferredDatePickerStyle)
+
+        view.apply(surfaceOptions: ["mode": "date"])
+        XCTAssertEqual(.date, view.picker.datePickerMode)
+        XCTAssertEqual(.inline, view.picker.preferredDatePickerStyle)
+    }
+
+    @MainActor
+    func testSetDateCommandReportsRejectedDates() {
+        let producer = DatePickerSurfaceProducer(viewProvider: DatePickerViewProvider())
+        XCTAssertEqual(false, producer.handleCommand("setDate", payload: ["date": "2026-05-27"])?["ok"] as? Bool)
+
+        let config = NativeSurfaceConfig(
+            surfaceId: "dp-command",
+            width: 320,
+            height: 320,
+            fps: 30,
+            bitrate: 1_000_000,
+            stackedAlpha: true,
+            options: ["mode": "date"]
+        )
+        let view = producer.makeView(config: config)
+        XCTAssertNotNil(view)
+        XCTAssertEqual(true, producer.handleCommand("setDate", payload: ["date": "2026-05-27"])?["ok"] as? Bool)
+        XCTAssertEqual(false, producer.handleCommand("setDate", payload: ["date": "not-a-date"])?["ok"] as? Bool)
     }
 }

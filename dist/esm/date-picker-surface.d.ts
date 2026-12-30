@@ -12,6 +12,7 @@ export interface DatePickerSurfaceConfig {
     pickerMode?: DatePickerSurfacePickerMode;
     /**
      * iOS `UIDatePicker` style (`'inline'`, `'wheels'`, `'compact'`, or `'automatic'`).
+     * `countDownTimer` always uses `'wheels'`, the only style iOS supports for it.
      *
      * @default 'inline'
      */
@@ -105,19 +106,28 @@ export declare class DatePickerSurface {
     private viewController;
     private changeListener;
     private webInput;
+    private selection;
     private started;
+    /** Identifies the current start or stop call, so an outdated startup can tell it was superseded. */
+    private generation;
+    private startPromise;
+    private stopPromise;
     constructor(target: HTMLCanvasElement | HTMLElement, options?: DatePickerSurfaceOptions);
     /**
      * Starts the embedded native date picker surface (Mode A canvas stream or Mode B inline view),
      * or mounts a web preview fallback when running outside a native runtime.
      */
     start(): Promise<void>;
+    private startNative;
+    private createNativeResources;
     /**
      * Stops the surface stream or unmounts the inline native view and cleans up listeners.
      */
     stop(): Promise<void>;
+    private releaseResources;
     /**
      * Programmatically updates the selected date on an active Mode A canvas surface (or web fallback).
+     * Rejects when the native picker cannot apply the date.
      */
     setDate(date: string): Promise<void>;
     /**
@@ -140,8 +150,13 @@ export declare class DatePickerSurface {
      * Sends a raw command to the active Mode A `date-picker` producer.
      */
     sendCommand(command: string, payload?: Record<string, string>): Promise<SendSurfaceCommandResult>;
-    private cleanupListener;
     private startWebFallback;
+    private selectedDate;
     private configureWebInput;
     private drawWebCanvasFallback;
+    /**
+     * Without CSS dimensions a canvas is laid out at its backing size, so scaling the backing size by
+     * the pixel ratio would enlarge it on every redraw. Pin the original layout size in that case.
+     */
+    private pinCanvasLayout;
 }

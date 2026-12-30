@@ -7,6 +7,324 @@ const DatePicker = core.registerPlugin('DatePicker', {
     web: () => Promise.resolve().then(function () { return web; }).then((m) => new m.DatePickerWeb()),
 });
 
+const DEFAULT_FORMAT = "yyyy-MM-dd'T'HH:mm:ss.SSS'Z'";
+function inputTypeForMode(mode) {
+    if (mode === 'time' || mode === 'countDownTimer') {
+        return 'time';
+    }
+    if (mode === 'yearAndMonth') {
+        return 'month';
+    }
+    if (mode === 'date') {
+        return 'date';
+    }
+    return 'datetime-local';
+}
+function inputValue(options) {
+    var _a;
+    const date = (_a = parseDate(options.date, options.format, options.mode)) !== null && _a !== void 0 ? _a : new Date();
+    const parts = partsFromDate(date, options.timezone);
+    if (options.mode === 'time' || options.mode === 'countDownTimer') {
+        return `${pad(parts.hour)}:${pad(parts.minute)}`;
+    }
+    if (options.mode === 'yearAndMonth') {
+        return `${parts.year}-${pad(parts.month)}`;
+    }
+    if (options.mode === 'date') {
+        return `${parts.year}-${pad(parts.month)}-${pad(parts.day)}`;
+    }
+    return `${parts.year}-${pad(parts.month)}-${pad(parts.day)}T${pad(parts.hour)}:${pad(parts.minute)}`;
+}
+function minMaxValue(value, mode, format) {
+    if (value === undefined) {
+        return '';
+    }
+    return inputValue({ date: value, mode, format });
+}
+function stepValue(options) {
+    const minuteStep = sanitizeStep(options.minuteStep);
+    if (minuteStep > 1) {
+        return String(minuteStep * 60);
+    }
+    return '60';
+}
+function dateFromInput(value, mode) {
+    if (value.length === 0) {
+        return null;
+    }
+    if (mode === 'time' || mode === 'countDownTimer') {
+        const [hour = '0', minute = '0', second = '0'] = value.split(':');
+        const date = new Date();
+        date.setHours(Number(hour), Number(minute), Number(second), 0);
+        return date;
+    }
+    if (mode === 'yearAndMonth') {
+        const [year, month] = value.split('-').map(Number);
+        return new Date(year, month - 1, 1, 12, 0, 0, 0);
+    }
+    if (mode === 'date') {
+        const [year, month, day] = value.split('-').map(Number);
+        return new Date(year, month - 1, day, 12, 0, 0, 0);
+    }
+    return new Date(value);
+}
+function parseDate(value, format, mode) {
+    if (value === undefined || value.length === 0) {
+        return null;
+    }
+    const native = new Date(value);
+    if (!Number.isNaN(native.getTime()) && !isDateOnly(value, mode)) {
+        return native;
+    }
+    const fromFormat = parseByFormat(value, format);
+    if (fromFormat !== null) {
+        return fromFormat;
+    }
+    if (/^\d{4}-\d{2}-\d{2}$/.test(value)) {
+        const [year, month, day] = value.split('-').map(Number);
+        return new Date(year, month - 1, day, 12, 0, 0, 0);
+    }
+    return Number.isNaN(native.getTime()) ? null : native;
+}
+function parseByFormat(value, format) {
+    const matched = matchFormat(value, format);
+    if (matched === null) {
+        return null;
+    }
+    const parts = Object.assign({ year: 1970, month: 1, day: 1, hour: 0, minute: 0, second: 0, millisecond: 0 }, matched);
+    return new Date(parts.year, parts.month - 1, parts.day, parts.hour, parts.minute, parts.second, parts.millisecond);
+}
+/** Reads the fields named by `format` from `value`, or returns null when it does not match. */
+function matchFormat(value, format) {
+    const normalized = normalizeFormat(format);
+    const tokens = ['yyyy', 'MM', 'dd', 'HH', 'mm', 'ss', 'SSS'];
+    let pattern = '^';
+    const groups = [];
+    for (let index = 0; index < normalized.length;) {
+        const token = tokens.find((candidate) => normalized.startsWith(candidate, index));
+        if (token !== undefined) {
+            pattern += token === 'SSS' ? '(\\d{1,3})' : '(\\d{1,4})';
+            groups.push(token);
+            index += token.length;
+        }
+        else {
+            pattern += escapeRegExp(normalized[index]);
+            index += 1;
+        }
+    }
+    const match = new RegExp(`${pattern}$`).exec(value);
+    if (match === null) {
+        return null;
+    }
+    const parts = {};
+    groups.forEach((group, index) => {
+        const parsed = Number(match[index + 1]);
+        if (group === 'yyyy')
+            parts.year = parsed;
+        if (group === 'MM')
+            parts.month = parsed;
+        if (group === 'dd')
+            parts.day = parsed;
+        if (group === 'HH')
+            parts.hour = parsed;
+        if (group === 'mm')
+            parts.minute = parsed;
+        if (group === 'ss')
+            parts.second = parsed;
+        if (group === 'SSS')
+            parts.millisecond = parsed;
+    });
+    return parts;
+}
+function formatDate(date, options) {
+    const parts = partsFromDate(date, options.timezone);
+    const replacements = {
+        yyyy: String(parts.year),
+        MM: pad(parts.month),
+        dd: pad(parts.day),
+        HH: pad(parts.hour),
+        mm: pad(parts.minute),
+        ss: pad(parts.second),
+        SSS: pad(parts.millisecond, 3),
+    };
+    return normalizeFormat(options.format).replace(/yyyy|MM|dd|HH|mm|ss|SSS/g, (token) => replacements[token]);
+}
+function partsFromDate(date, timezone) {
+    if (timezone !== undefined && timezone.length > 0) {
+        try {
+            const formatter = new Intl.DateTimeFormat('en-US', {
+                timeZone: timezone,
+                year: 'numeric',
+                month: '2-digit',
+                day: '2-digit',
+                hour: '2-digit',
+                minute: '2-digit',
+                second: '2-digit',
+                hour12: false,
+            });
+            const values = {};
+            formatter.formatToParts(date).forEach((part) => {
+                values[part.type] = part.value;
+            });
+            return {
+                year: Number(values.year),
+                month: Number(values.month),
+                day: Number(values.day),
+                // Some engines format midnight as 24 with hour12 disabled.
+                hour: Number(values.hour) % 24,
+                minute: Number(values.minute),
+                second: Number(values.second),
+                millisecond: date.getMilliseconds(),
+            };
+        }
+        catch (_a) {
+            return localParts(date);
+        }
+    }
+    return localParts(date);
+}
+function localParts(date) {
+    return {
+        year: date.getFullYear(),
+        month: date.getMonth() + 1,
+        day: date.getDate(),
+        hour: date.getHours(),
+        minute: date.getMinutes(),
+        second: date.getSeconds(),
+        millisecond: date.getMilliseconds(),
+    };
+}
+function normalizeFormat(format) {
+    return format.replace(/YYYY/g, 'yyyy').replace(/DD/g, 'dd').replace(/Y/g, 'y').replace(/D/g, 'd').replace(/'/g, '');
+}
+function sanitizeStep(step) {
+    if (step === undefined || !Number.isFinite(step)) {
+        return 1;
+    }
+    return Math.min(60, Math.max(1, Math.round(step)));
+}
+function isDateOnly(value, mode) {
+    return mode === 'date' || /^\d{4}-\d{2}-\d{2}$/.test(value);
+}
+function pad(value, length = 2) {
+    return String(value).padStart(length, '0');
+}
+function escapeRegExp(value) {
+    return value.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+}
+
+/**
+ * Parses a configured surface date, min or max. The explicit `format` wins, then ISO values.
+ * Values without an offset are wall-clock times in the configured timezone, and time-only values
+ * apply to the day of `reference`.
+ */
+function parseSurfaceDate(value, options, reference = new Date()) {
+    if (!value) {
+        return null;
+    }
+    const formatted = options.format ? matchFormat(value, options.format) : null;
+    if (formatted !== null && isValid(formatted)) {
+        return instantFromFields(formatted, options.timezone, reference);
+    }
+    if (/T.*(Z|[+-]\d{2}:?\d{2})$/i.test(value)) {
+        const instant = new Date(value);
+        return Number.isNaN(instant.getTime()) ? null : instant;
+    }
+    const wallClock = matchWallClock(value);
+    if (wallClock !== null) {
+        return isValid(wallClock) ? instantFromFields(wallClock, options.timezone, reference) : null;
+    }
+    const native = new Date(value);
+    return Number.isNaN(native.getTime()) ? null : native;
+}
+/** Serializes an instant to the value expected by the HTML input used for `mode`. */
+function toInputValue(date, mode, timezone) {
+    if (date === null) {
+        return '';
+    }
+    const parts = partsFromDate(date, timezone);
+    const month = `${pad(parts.year, 4)}-${pad(parts.month)}`;
+    const day = `${month}-${pad(parts.day)}`;
+    const time = `${pad(parts.hour)}:${pad(parts.minute)}`;
+    switch (inputTypeForMode(mode)) {
+        case 'time':
+            return time;
+        case 'month':
+            return month;
+        case 'date':
+            return day;
+        default:
+            return `${day}T${time}`;
+    }
+}
+/** Reads the value of the HTML input used for `mode`; time-only input keeps the day of `reference`. */
+function fromInputValue(value, options, reference) {
+    const fields = matchWallClock(value);
+    return fields !== null && isValid(fields) ? instantFromFields(fields, options.timezone, reference) : null;
+}
+/** Formats a selection the way the native pickers emit it. */
+function formatSurfaceDate(date, options) {
+    return formatDate(date, { format: options.format || DEFAULT_FORMAT, timezone: options.timezone });
+}
+function matchWallClock(value) {
+    const match = /^(?:(\d{4,})-(\d{2})(?:-(\d{2}))?)?(?:(?:^|T| )(\d{2}):(\d{2})(?::(\d{2})(?:\.(\d{1,3})\d*)?)?)?$/.exec(value);
+    if (match === null) {
+        return null;
+    }
+    const [, year, month, day, hour, minute, second, fraction] = match;
+    const fields = {};
+    if (year !== undefined) {
+        fields.year = Number(year);
+        fields.month = Number(month);
+        fields.day = Number(day !== null && day !== void 0 ? day : 1);
+    }
+    if (hour !== undefined) {
+        fields.hour = Number(hour);
+        fields.minute = Number(minute);
+        fields.second = Number(second !== null && second !== void 0 ? second : 0);
+        fields.millisecond = Number((fraction !== null && fraction !== void 0 ? fraction : '0').padEnd(3, '0'));
+    }
+    return fields;
+}
+function isValid(fields) {
+    const { year = 2000, month = 1, day = 1, hour = 0, minute = 0, second = 0 } = fields;
+    const lastDay = new Date(Date.UTC(year, month, 0)).getUTCDate();
+    return (Object.keys(fields).length > 0 &&
+        year >= 1000 &&
+        month >= 1 &&
+        month <= 12 &&
+        day >= 1 &&
+        day <= lastDay &&
+        hour <= 23 &&
+        minute <= 59 &&
+        second <= 59);
+}
+function instantFromFields(fields, timezone, reference) {
+    var _a, _b, _c, _d, _e, _f, _g;
+    const hasDate = fields.year !== undefined || fields.month !== undefined || fields.day !== undefined;
+    const day = partsFromDate(reference, timezone);
+    const parts = {
+        year: (_a = fields.year) !== null && _a !== void 0 ? _a : day.year,
+        month: (_b = fields.month) !== null && _b !== void 0 ? _b : (hasDate ? 1 : day.month),
+        day: (_c = fields.day) !== null && _c !== void 0 ? _c : (hasDate ? 1 : day.day),
+        // Date-only values sit at noon so they stay on the same calendar day.
+        hour: (_d = fields.hour) !== null && _d !== void 0 ? _d : 12,
+        minute: (_e = fields.minute) !== null && _e !== void 0 ? _e : 0,
+        second: (_f = fields.second) !== null && _f !== void 0 ? _f : 0,
+        millisecond: (_g = fields.millisecond) !== null && _g !== void 0 ? _g : 0,
+    };
+    const wallClock = utcFromParts(parts);
+    let instant = wallClock;
+    // The second pass corrects the offset when the first guess lands across a DST change.
+    for (let pass = 0; pass < 2; pass += 1) {
+        instant += wallClock - utcFromParts(partsFromDate(new Date(instant), timezone));
+    }
+    return new Date(instant);
+}
+function utcFromParts(parts) {
+    return Date.UTC(parts.year, parts.month - 1, parts.day, parts.hour, parts.minute, parts.second, parts.millisecond);
+}
+
 function serializePickerConfig(config) {
     const payload = {};
     if (config.pickerMode !== undefined)
@@ -49,14 +367,19 @@ class DatePickerSurface {
         this.viewController = null;
         this.changeListener = null;
         this.webInput = null;
+        this.selection = null;
         this.started = false;
+        /** Identifies the current start or stop call, so an outdated startup can tell it was superseded. */
+        this.generation = 0;
+        this.startPromise = null;
+        this.stopPromise = null;
         this.target = target;
         this.options = options;
         this.mode = (_a = options.mode) !== null && _a !== void 0 ? _a : (target instanceof HTMLCanvasElement ? 'canvas' : 'same-layer');
         this.surfaceId = (_b = options.surfaceId) !== null && _b !== void 0 ? _b : `datepicker_${Math.random().toString(36).slice(2, 10)}`;
         this.config = {
             pickerMode: (_c = options.pickerMode) !== null && _c !== void 0 ? _c : 'date',
-            style: (_d = options.style) !== null && _d !== void 0 ? _d : 'inline',
+            style: (_d = options.style) !== null && _d !== void 0 ? _d : (options.pickerMode === 'countDownTimer' ? undefined : 'inline'),
             date: options.date,
             min: options.min,
             max: options.max,
@@ -75,13 +398,47 @@ class DatePickerSurface {
      * or mounts a web preview fallback when running outside a native runtime.
      */
     async start() {
-        var _a, _b;
-        if (this.started)
+        if (this.started) {
+            await this.startPromise;
             return;
+        }
         this.started = true;
         if (!core.Capacitor.isNativePlatform()) {
             this.startWebFallback();
             return;
+        }
+        this.generation += 1;
+        const attempt = this.startNative(this.generation, this.stopPromise);
+        this.startPromise = attempt;
+        try {
+            await attempt;
+        }
+        finally {
+            if (this.startPromise === attempt) {
+                this.startPromise = null;
+            }
+        }
+    }
+    async startNative(generation, pendingStop) {
+        try {
+            await pendingStop;
+            if (generation !== this.generation)
+                return;
+            await this.createNativeResources(generation);
+        }
+        catch (error) {
+            // Leave nothing behind, so a later start() can retry.
+            await this.releaseResources();
+            if (generation === this.generation) {
+                this.started = false;
+            }
+            throw error;
+        }
+    }
+    async createNativeResources(generation) {
+        var _a, _b;
+        if (this.mode === 'canvas' && !(this.target instanceof HTMLCanvasElement)) {
+            throw new Error('DatePickerSurface in "canvas" mode requires an HTMLCanvasElement target.');
         }
         this.changeListener = await DatePicker.addListener('datePickerChange', (event) => {
             var _a, _b;
@@ -89,6 +446,9 @@ class DatePickerSurface {
                 (_b = (_a = this.options).onChange) === null || _b === void 0 ? void 0 : _b.call(_a, event);
             }
         });
+        // stop() waits for this startup and then releases whatever it created.
+        if (generation !== this.generation)
+            return;
         const nativeOptions = Object.assign(Object.assign({}, this.options.options), serializePickerConfig(this.config));
         if (this.mode === 'same-layer') {
             this.viewController = new capacitorNativeSurface.NativeViewController(this.target, {
@@ -101,11 +461,6 @@ class DatePickerSurface {
             await this.viewController.mount();
             return;
         }
-        if (!(this.target instanceof HTMLCanvasElement)) {
-            this.started = false;
-            await this.cleanupListener();
-            throw new Error('DatePickerSurface in "canvas" mode requires an HTMLCanvasElement target.');
-        }
         this.client = new capacitorNativeSurface.NativeSurfaceClient(this.target, Object.assign(Object.assign({}, this.options), { surfaceId: this.surfaceId, producer: 'date-picker', alpha: (_b = this.options.alpha) !== null && _b !== void 0 ? _b : true, options: nativeOptions }));
         await this.client.start();
     }
@@ -113,39 +468,57 @@ class DatePickerSurface {
      * Stops the surface stream or unmounts the inline native view and cleans up listeners.
      */
     async stop() {
-        if (!this.started)
+        if (!this.started) {
+            await this.stopPromise;
             return;
+        }
         this.started = false;
-        await this.cleanupListener();
-        if (this.webInput) {
-            this.webInput.remove();
-            this.webInput = null;
+        this.generation += 1;
+        const pendingStart = this.startPromise;
+        const attempt = (async () => {
+            // A startup error is reported by start(); here it only has to settle before the cleanup.
+            await (pendingStart === null || pendingStart === void 0 ? void 0 : pendingStart.catch(() => undefined));
+            await this.releaseResources();
+        })();
+        this.stopPromise = attempt;
+        try {
+            await attempt;
         }
-        if (this.viewController) {
-            await this.viewController.unmount();
-            this.viewController = null;
+        finally {
+            if (this.stopPromise === attempt) {
+                this.stopPromise = null;
+            }
         }
-        if (this.client) {
-            await this.client.stop();
-            this.client = null;
-        }
+    }
+    async releaseResources() {
+        const { changeListener, webInput, viewController, client } = this;
+        this.changeListener = null;
+        this.webInput = null;
+        this.viewController = null;
+        this.client = null;
+        webInput === null || webInput === void 0 ? void 0 : webInput.remove();
+        await (changeListener === null || changeListener === void 0 ? void 0 : changeListener.remove().catch(() => undefined));
+        await (viewController === null || viewController === void 0 ? void 0 : viewController.unmount());
+        await (client === null || client === void 0 ? void 0 : client.stop());
     }
     /**
      * Programmatically updates the selected date on an active Mode A canvas surface (or web fallback).
+     * Rejects when the native picker cannot apply the date.
      */
     async setDate(date) {
-        var _a;
+        if (this.client) {
+            const { result } = await this.client.sendCommand('setDate', { date });
+            if ((result === null || result === void 0 ? void 0 : result.ok) === false) {
+                throw new Error(typeof result.error === 'string' ? result.error : `Unable to set date: ${date}`);
+            }
+        }
         this.config.date = date;
         if (this.webInput) {
-            this.webInput.value = toWebInputValue(date, (_a = this.config.pickerMode) !== null && _a !== void 0 ? _a : 'date');
+            this.configureWebInput(this.webInput);
             return;
         }
         if (!core.Capacitor.isNativePlatform()) {
             this.drawWebCanvasFallback();
-            return;
-        }
-        if (this.client) {
-            await this.client.sendCommand('setDate', { date });
         }
     }
     /**
@@ -205,12 +578,6 @@ class DatePickerSurface {
         }
         return this.client.sendCommand(command, payload);
     }
-    async cleanupListener() {
-        if (this.changeListener) {
-            await this.changeListener.remove().catch(() => undefined);
-            this.changeListener = null;
-        }
-    }
     startWebFallback() {
         if (this.target instanceof HTMLCanvasElement) {
             this.drawWebCanvasFallback();
@@ -227,47 +594,48 @@ class DatePickerSurface {
         input.style.border = '1px solid rgba(148, 163, 184, 0.45)';
         this.configureWebInput(input);
         input.addEventListener('change', () => {
-            var _a, _b;
+            var _a, _b, _c;
             if (!input.value)
                 return;
-            const parsed = new Date(input.value);
-            const timestamp = Number.isNaN(parsed.getTime()) ? Date.now() : parsed.getTime();
-            this.config.date = input.value;
-            (_b = (_a = this.options).onChange) === null || _b === void 0 ? void 0 : _b.call(_a, {
+            const selected = fromInputValue(input.value, this.config, (_a = this.selectedDate()) !== null && _a !== void 0 ? _a : new Date());
+            if (selected === null)
+                return;
+            this.config.date = selected.toISOString();
+            this.selection = { source: this.config.date, date: selected };
+            (_c = (_b = this.options).onChange) === null || _c === void 0 ? void 0 : _c.call(_b, {
                 surfaceId: this.surfaceId,
-                value: input.value,
-                timestamp,
+                value: formatSurfaceDate(selected, this.config),
+                timestamp: selected.getTime(),
             });
         });
         this.target.appendChild(input);
         this.webInput = input;
     }
+    selectedDate() {
+        // A value picked in the web input is already an instant; do not read it with the custom format.
+        if (this.selection !== null && this.selection.source === this.config.date) {
+            return this.selection.date;
+        }
+        return parseSurfaceDate(this.config.date, this.config);
+    }
     configureWebInput(input) {
         var _a, _b, _c;
         const pickerMode = (_a = this.config.pickerMode) !== null && _a !== void 0 ? _a : 'date';
-        if (pickerMode === 'time' || pickerMode === 'countDownTimer') {
-            input.type = 'time';
-        }
-        else if (pickerMode === 'yearAndMonth') {
-            input.type = 'month';
-        }
-        else if (pickerMode === 'date') {
-            input.type = 'date';
+        const { timezone } = this.config;
+        const selected = this.selectedDate();
+        const reference = selected !== null && selected !== void 0 ? selected : new Date();
+        input.type = inputTypeForMode(pickerMode);
+        input.min = toInputValue(parseSurfaceDate(this.config.min, this.config, reference), pickerMode, timezone);
+        input.max = toInputValue(parseSurfaceDate(this.config.max, this.config, reference), pickerMode, timezone);
+        if (input.type === 'time' || input.type === 'datetime-local') {
+            input.step = stepValue({ minuteStep: this.config.minuteStep });
         }
         else {
-            input.type = 'datetime-local';
+            // Date and month inputs count steps in days and months.
+            input.removeAttribute('step');
         }
         if (this.config.date) {
-            input.value = toWebInputValue(this.config.date, pickerMode);
-        }
-        if (this.config.min) {
-            input.min = toWebInputValue(this.config.min, pickerMode);
-        }
-        if (this.config.max) {
-            input.max = toWebInputValue(this.config.max, pickerMode);
-        }
-        if (this.config.minuteStep && this.config.minuteStep > 1) {
-            input.step = String(this.config.minuteStep * 60);
+            input.value = toInputValue(selected, pickerMode, timezone);
         }
         const isDark = this.config.theme === 'dark';
         input.style.colorScheme = isDark ? 'dark' : this.config.theme === 'auto' ? 'light dark' : 'light';
@@ -284,6 +652,7 @@ class DatePickerSurface {
         const height = (_b = this.options.height) !== null && _b !== void 0 ? _b : Math.max(160, Math.round((rect.height || 240) * dpr));
         this.target.width = width;
         this.target.height = height;
+        this.pinCanvasLayout(rect);
         const ctx = this.target.getContext('2d', { alpha: true });
         if (!ctx)
             return;
@@ -312,22 +681,21 @@ class DatePickerSurface {
         ctx.font = `400 ${Math.round(13 * dpr)}px system-ui, -apple-system, sans-serif`;
         ctx.fillText((_f = this.config.date) !== null && _f !== void 0 ? _f : new Date().toISOString().slice(0, 10), width / 2, height / 2 + 16 * dpr);
     }
-}
-function toWebInputValue(value, mode) {
-    if (mode === 'date') {
-        return value.slice(0, 10);
+    /**
+     * Without CSS dimensions a canvas is laid out at its backing size, so scaling the backing size by
+     * the pixel ratio would enlarge it on every redraw. Pin the original layout size in that case.
+     */
+    pinCanvasLayout(before) {
+        const after = this.target.getBoundingClientRect();
+        if (this.options.width === undefined && before.width > 0 && Math.abs(after.width - before.width) > 1) {
+            this.target.style.width = `${before.width}px`;
+        }
+        if (this.options.height === undefined && before.height > 0 && Math.abs(after.height - before.height) > 1) {
+            this.target.style.height = `${before.height}px`;
+        }
     }
-    if (mode === 'yearAndMonth') {
-        return value.slice(0, 7);
-    }
-    if (mode === 'time' || mode === 'countDownTimer') {
-        const timeMatch = /(\d{2}:\d{2})/.exec(value);
-        return timeMatch ? timeMatch[1] : value;
-    }
-    return value.slice(0, 16);
 }
 
-const DEFAULT_FORMAT = "yyyy-MM-dd'T'HH:mm:ss.SSS'Z'";
 const STYLE_ID = 'capgo-date-picker-style';
 const EASE_OUT = 'cubic-bezier(0.23,1,0.32,1)';
 const ENTER_MS = 240;
@@ -656,206 +1024,12 @@ function wrapInput(label, input) {
 function nonBlank(value) {
     return value !== undefined && value.trim().length > 0 ? value : undefined;
 }
-function inputTypeForMode(mode) {
-    if (mode === 'time' || mode === 'countDownTimer') {
-        return 'time';
-    }
-    if (mode === 'yearAndMonth') {
-        return 'month';
-    }
-    if (mode === 'date') {
-        return 'date';
-    }
-    return 'datetime-local';
-}
-function inputValue(options) {
-    var _a;
-    const date = (_a = parseDate(options.date, options.format, options.mode)) !== null && _a !== void 0 ? _a : new Date();
-    const parts = partsFromDate(date, options.timezone);
-    if (options.mode === 'time' || options.mode === 'countDownTimer') {
-        return `${pad(parts.hour)}:${pad(parts.minute)}`;
-    }
-    if (options.mode === 'yearAndMonth') {
-        return `${parts.year}-${pad(parts.month)}`;
-    }
-    if (options.mode === 'date') {
-        return `${parts.year}-${pad(parts.month)}-${pad(parts.day)}`;
-    }
-    return `${parts.year}-${pad(parts.month)}-${pad(parts.day)}T${pad(parts.hour)}:${pad(parts.minute)}`;
-}
-function minMaxValue(value, mode, format) {
-    if (value === undefined) {
-        return '';
-    }
-    return inputValue({ date: value, mode, format });
-}
-function stepValue(options) {
-    const minuteStep = sanitizeStep(options.minuteStep);
-    if (minuteStep > 1) {
-        return String(minuteStep * 60);
-    }
-    return '60';
-}
-function dateFromInput(value, mode) {
-    if (value.length === 0) {
-        return null;
-    }
-    if (mode === 'time' || mode === 'countDownTimer') {
-        const [hour = '0', minute = '0', second = '0'] = value.split(':');
-        const date = new Date();
-        date.setHours(Number(hour), Number(minute), Number(second), 0);
-        return date;
-    }
-    if (mode === 'yearAndMonth') {
-        const [year, month] = value.split('-').map(Number);
-        return new Date(year, month - 1, 1, 12, 0, 0, 0);
-    }
-    if (mode === 'date') {
-        const [year, month, day] = value.split('-').map(Number);
-        return new Date(year, month - 1, day, 12, 0, 0, 0);
-    }
-    return new Date(value);
-}
-function parseDate(value, format, mode) {
-    if (value === undefined || value.length === 0) {
-        return null;
-    }
-    const native = new Date(value);
-    if (!Number.isNaN(native.getTime()) && !isDateOnly(value, mode)) {
-        return native;
-    }
-    const fromFormat = parseByFormat(value, format);
-    if (fromFormat !== null) {
-        return fromFormat;
-    }
-    if (/^\d{4}-\d{2}-\d{2}$/.test(value)) {
-        const [year, month, day] = value.split('-').map(Number);
-        return new Date(year, month - 1, day, 12, 0, 0, 0);
-    }
-    return Number.isNaN(native.getTime()) ? null : native;
-}
-function parseByFormat(value, format) {
-    const normalized = normalizeFormat(format);
-    const tokens = ['yyyy', 'MM', 'dd', 'HH', 'mm', 'ss', 'SSS'];
-    let pattern = '^';
-    const groups = [];
-    for (let index = 0; index < normalized.length;) {
-        const token = tokens.find((candidate) => normalized.startsWith(candidate, index));
-        if (token !== undefined) {
-            pattern += token === 'SSS' ? '(\\d{1,3})' : '(\\d{1,4})';
-            groups.push(token);
-            index += token.length;
-        }
-        else {
-            pattern += escapeRegExp(normalized[index]);
-            index += 1;
-        }
-    }
-    const match = new RegExp(`${pattern}$`).exec(value);
-    if (match === null) {
-        return null;
-    }
-    const parts = { year: 1970, month: 1, day: 1, hour: 0, minute: 0, second: 0, millisecond: 0 };
-    groups.forEach((group, index) => {
-        const parsed = Number(match[index + 1]);
-        if (group === 'yyyy')
-            parts.year = parsed;
-        if (group === 'MM')
-            parts.month = parsed;
-        if (group === 'dd')
-            parts.day = parsed;
-        if (group === 'HH')
-            parts.hour = parsed;
-        if (group === 'mm')
-            parts.minute = parsed;
-        if (group === 'ss')
-            parts.second = parsed;
-        if (group === 'SSS')
-            parts.millisecond = parsed;
-    });
-    return new Date(parts.year, parts.month - 1, parts.day, parts.hour, parts.minute, parts.second, parts.millisecond);
-}
-function formatDate(date, options) {
-    const parts = partsFromDate(date, options.timezone);
-    const replacements = {
-        yyyy: String(parts.year),
-        MM: pad(parts.month),
-        dd: pad(parts.day),
-        HH: pad(parts.hour),
-        mm: pad(parts.minute),
-        ss: pad(parts.second),
-        SSS: pad(parts.millisecond, 3),
-    };
-    return normalizeFormat(options.format).replace(/yyyy|MM|dd|HH|mm|ss|SSS/g, (token) => replacements[token]);
-}
-function partsFromDate(date, timezone) {
-    if (timezone !== undefined && timezone.length > 0) {
-        try {
-            const formatter = new Intl.DateTimeFormat('en-US', {
-                timeZone: timezone,
-                year: 'numeric',
-                month: '2-digit',
-                day: '2-digit',
-                hour: '2-digit',
-                minute: '2-digit',
-                second: '2-digit',
-                hour12: false,
-            });
-            const values = {};
-            formatter.formatToParts(date).forEach((part) => {
-                values[part.type] = part.value;
-            });
-            return {
-                year: Number(values.year),
-                month: Number(values.month),
-                day: Number(values.day),
-                hour: Number(values.hour),
-                minute: Number(values.minute),
-                second: Number(values.second),
-                millisecond: date.getMilliseconds(),
-            };
-        }
-        catch (_a) {
-            return localParts(date);
-        }
-    }
-    return localParts(date);
-}
-function localParts(date) {
-    return {
-        year: date.getFullYear(),
-        month: date.getMonth() + 1,
-        day: date.getDate(),
-        hour: date.getHours(),
-        minute: date.getMinutes(),
-        second: date.getSeconds(),
-        millisecond: date.getMilliseconds(),
-    };
-}
-function normalizeFormat(format) {
-    return format.replace(/YYYY/g, 'yyyy').replace(/DD/g, 'dd').replace(/Y/g, 'y').replace(/D/g, 'd').replace(/'/g, '');
-}
-function sanitizeStep(step) {
-    if (step === undefined || !Number.isFinite(step)) {
-        return 1;
-    }
-    return Math.min(60, Math.max(1, Math.round(step)));
-}
-function isDateOnly(value, mode) {
-    return mode === 'date' || /^\d{4}-\d{2}-\d{2}$/.test(value);
-}
 function emptyRange() {
     return {
         start: null,
         end: null,
         value: null,
     };
-}
-function pad(value, length = 2) {
-    return String(value).padStart(length, '0');
-}
-function escapeRegExp(value) {
-    return value.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 }
 
 var web = /*#__PURE__*/Object.freeze({

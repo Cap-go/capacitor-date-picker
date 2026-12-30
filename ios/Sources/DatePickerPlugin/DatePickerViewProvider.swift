@@ -117,6 +117,9 @@ final class DatePickerSurfaceView: UIView {
         case "time":
             picker.datePickerMode = .time
         case "countDownTimer":
+            // UIKit raises an exception for countdown mode with the inline or compact style, so the
+            // wheels style must be active before the mode changes.
+            picker.preferredDatePickerStyle = .wheels
             picker.datePickerMode = .countDownTimer
         case "date":
             picker.datePickerMode = .date
@@ -126,6 +129,10 @@ final class DatePickerSurfaceView: UIView {
     }
 
     private func applyStyle() {
+        if options.mode == "countDownTimer" {
+            picker.preferredDatePickerStyle = .wheels
+            return
+        }
         switch options.style {
         case "wheels":
             picker.preferredDatePickerStyle = .wheels
