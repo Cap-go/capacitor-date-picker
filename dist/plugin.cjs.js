@@ -456,9 +456,9 @@ function findRollback(from, to, timezone) {
 }
 /**
  * Reads the value of the HTML input used for `mode`; time-only input keeps the day of `reference`.
- * A time that is repeated when clocks go back resolves to the other occurrence when `accepts` rejects
- * the default one. Returns null when no occurrence is accepted, or for a time that a DST change skips
- * in the configured timezone.
+ * A time that is repeated when clocks go back resolves to the occurrence with the UTC offset of
+ * `reference`, or to another one when `accepts` rejects it. Returns null when no occurrence is
+ * accepted, or for a time that a DST change skips in the configured timezone.
  */
 function fromInputValue(value, options, reference, accepts = () => true) {
     var _a;
@@ -474,7 +474,10 @@ function fromInputValue(value, options, reference, accepts = () => true) {
         const actual = partsFromDate(candidate, options.timezone);
         return Object.keys(fields).every((field) => fields[field] === actual[field]);
     };
-    return (_a = [instant, ...others].find((candidate) => matches(candidate) && accepts(candidate))) !== null && _a !== void 0 ? _a : null;
+    const candidates = [instant, ...others].filter((candidate) => matches(candidate) && accepts(candidate));
+    const referenceOffset = offsetAt(reference.getTime(), options.timezone);
+    const sameOffset = candidates.find((candidate) => offsetAt(candidate.getTime(), options.timezone) === referenceOffset);
+    return (_a = sameOffset !== null && sameOffset !== void 0 ? sameOffset : candidates[0]) !== null && _a !== void 0 ? _a : null;
 }
 /** Formats a selection the way the native pickers emit it. */
 function formatSurfaceDate(date, options) {

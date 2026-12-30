@@ -187,6 +187,18 @@ describe('DST changes in the configured timezone', () => {
     expect(events).toHaveLength(2);
   });
 
+  test.each([
+    ['America/New_York', '2026-11-01T01:30:00-05:00', '2026-11-01T01:45', '2026-11-01T06:45:00.000Z'],
+    ['America/New_York', '2026-11-01T01:30:00-04:00', '2026-11-01T01:45', '2026-11-01T05:45:00.000Z'],
+    ['Europe/Berlin', '2026-10-25T02:30:00+02:00', '2026-10-25T02:45', '2026-10-25T00:45:00.000Z'],
+    ['Europe/Berlin', '2026-10-25T02:30:00+01:00', '2026-10-25T02:45', '2026-10-25T01:45:00.000Z'],
+  ])('keeps the selected occurrence of a repeated time in %s from %s', async (timezone, date, edited, expected) => {
+    const { events, pick } = await mount({ ...NEW_YORK, format: undefined, timezone, date });
+
+    expect(pick(edited)).toBe(edited);
+    expect(events).toEqual([expected]);
+  });
+
   test('widens a single bound in a repeated hour', async () => {
     const max = await mount({ ...NEW_YORK, date: '2026-11-01T00:30', max: '2026-11-01T01:15:00-05:00' });
     expect(max.pick('2026-11-01T01:50')).toBe('2026-11-01T01:50');

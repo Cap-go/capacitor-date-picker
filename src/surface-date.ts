@@ -129,9 +129,9 @@ function findRollback(from: number, to: number, timezone: string | undefined): D
 
 /**
  * Reads the value of the HTML input used for `mode`; time-only input keeps the day of `reference`.
- * A time that is repeated when clocks go back resolves to the other occurrence when `accepts` rejects
- * the default one. Returns null when no occurrence is accepted, or for a time that a DST change skips
- * in the configured timezone.
+ * A time that is repeated when clocks go back resolves to the occurrence with the UTC offset of
+ * `reference`, or to another one when `accepts` rejects it. Returns null when no occurrence is
+ * accepted, or for a time that a DST change skips in the configured timezone.
  */
 export function fromInputValue(
   value: string,
@@ -153,7 +153,12 @@ export function fromInputValue(
     const actual = partsFromDate(candidate, options.timezone);
     return (Object.keys(fields) as (keyof DateParts)[]).every((field) => fields[field] === actual[field]);
   };
-  return [instant, ...others].find((candidate) => matches(candidate) && accepts(candidate)) ?? null;
+  const candidates = [instant, ...others].filter((candidate) => matches(candidate) && accepts(candidate));
+  const referenceOffset = offsetAt(reference.getTime(), options.timezone);
+  const sameOffset = candidates.find(
+    (candidate) => offsetAt(candidate.getTime(), options.timezone) === referenceOffset,
+  );
+  return sameOffset ?? candidates[0] ?? null;
 }
 
 /** Formats a selection the way the native pickers emit it. */
