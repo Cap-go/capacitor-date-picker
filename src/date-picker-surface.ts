@@ -188,7 +188,16 @@ export class DatePickerSurface {
     this.started = true;
 
     if (!Capacitor.isNativePlatform()) {
-      this.startWebFallback();
+      this.generation += 1;
+      const attempt = this.startWeb(this.generation, this.stopPromise);
+      this.startPromise = attempt;
+      try {
+        await attempt;
+      } finally {
+        if (this.startPromise === attempt) {
+          this.startPromise = null;
+        }
+      }
       return;
     }
 
@@ -201,6 +210,20 @@ export class DatePickerSurface {
       if (this.startPromise === attempt) {
         this.startPromise = null;
       }
+    }
+  }
+
+  private async startWeb(generation: number, pendingStop: Promise<void> | null): Promise<void> {
+    try {
+      await pendingStop;
+      if (generation !== this.generation) return;
+      this.startWebFallback();
+    } catch (error) {
+      await this.releaseResources();
+      if (generation === this.generation) {
+        this.started = false;
+      }
+      throw error;
     }
   }
 
