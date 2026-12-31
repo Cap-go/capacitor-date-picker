@@ -17,6 +17,8 @@ buildscript {
 
 apply plugin: 'com.android.library'
 
+def nativeSurface = findProject(':capgo-capacitor-native-surface')
+
 android {
     namespace = "app.capgo.datepicker"
     compileSdk = rootProject.hasProperty('compileSdkVersion') ? rootProject.ext.compileSdkVersion : 37
@@ -33,6 +35,16 @@ android {
             proguardFiles getDefaultProguardFile('proguard-android-optimize.txt'), 'proguard-rules.pro'
         }
     }
+    sourceSets {
+        main {
+            java.srcDir nativeSurface ? 'src/surface/java' : 'src/withoutSurface/java'
+        }
+        test {
+            if (nativeSurface) {
+                java.srcDir 'src/surfaceTest/java'
+            }
+        }
+    }
     lint {
         abortOnError = false
     }
@@ -47,17 +59,10 @@ repositories {
     mavenCentral()
 }
 
-if (findProject(':capgo-capacitor-native-surface') == null) {
-    throw new GradleException(
-        "@capgo/capacitor-date-picker requires @capgo/capacitor-native-surface as a direct dependency of your app. " +
-        "Run 'npm install @capgo/capacitor-native-surface' and then 'npx cap sync'."
-    )
-}
-
 dependencies {
     implementation fileTree(dir: 'libs', include: ['*.jar'])
     implementation project(':capacitor-android')
-    implementation project(':capgo-capacitor-native-surface')
+    if (nativeSurface) implementation nativeSurface
     annotationProcessor project(':capacitor-android')
     implementation "androidx.appcompat:appcompat:$androidxAppCompatVersion"
     testImplementation "junit:junit:$junitVersion"

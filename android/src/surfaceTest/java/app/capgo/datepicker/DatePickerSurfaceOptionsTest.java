@@ -51,7 +51,10 @@ public class DatePickerSurfaceOptionsTest {
 
     @Test
     public void registeredProviderDoesNotRetainThePlugin() throws IllegalAccessException {
-        DatePickerViewProvider provider = DatePickerPlugin.createViewProvider(new DatePickerOptions(), new WeakReference<>(null));
+        DatePickerViewProvider provider = DatePickerSurfaceRegistration.createViewProvider(
+            new DatePickerOptions(),
+            new WeakReference<>(null)
+        );
 
         for (Field holder : DatePickerViewProvider.class.getDeclaredFields()) {
             if (Modifier.isStatic(holder.getModifiers())) {

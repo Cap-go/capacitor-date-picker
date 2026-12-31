@@ -4,6 +4,9 @@ import CapgoNativeSurfaceCore
 #elseif canImport(CapgoCapacitorNativeSurface)
 import CapgoCapacitorNativeSurface
 #endif
+#if canImport(CapacitorNativeSurfacePlugin)
+import CapacitorNativeSurfacePlugin
+#endif
 import Foundation
 
 @objc(DatePickerPlugin)
@@ -44,6 +47,10 @@ public class DatePickerPlugin: CAPPlugin, CAPBridgedPlugin {
         NativeSurfaceRegistry.shared.registerProducer(type: "date-picker") {
             DatePickerSurfaceProducer(viewProvider: provider)
         }
+        #endif
+        #if canImport(CapacitorNativeSurfacePlugin) || canImport(CapgoCapacitorNativeSurface)
+        // Apps turn this on with plugins.DatePicker.nativeSurface; they never register NativeSurface themselves.
+        CapacitorNativeSurfacePlugin.ensureRegistered(on: bridge)
         #endif
     }
 
