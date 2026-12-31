@@ -8,7 +8,7 @@ import Foundation
 
 @objc(DatePickerPlugin)
 public class DatePickerPlugin: CAPPlugin, CAPBridgedPlugin {
-    private let pluginVersion: String = "9.1.3"
+    private let pluginVersion: String = "9.2.0"
     public let identifier = "DatePickerPlugin"
     public let jsName = "DatePicker"
     public let pluginMethods: [CAPPluginMethod] = [
