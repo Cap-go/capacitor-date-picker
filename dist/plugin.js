@@ -1307,13 +1307,23 @@ var capacitorDatePicker = (function (exports, core) {
      * Supports zero-copy GPU texture upload + stacked RGB/Alpha transparency recombination.
      */
     class WebGLFrameRenderer {
+        onError;
         gl = null;
         ctx2d = null;
         program = null;
         texture = null;
         uStackedAlpha = null;
         canvas;
-        constructor(canvas) {
+        renderer;
+        lost = false;
+        onLost = () => {
+            if (this.lost)
+                return;
+            this.lost = true;
+            this.onError?.(new Error('WebGL2 context lost (possible context limit)'));
+        };
+        constructor(canvas, onError) {
+            this.onError = onError;
             this.canvas = canvas;
             const gl = canvas.getContext('webgl2', {
                 alpha: true,
@@ -1325,15 +1335,19 @@ var capacitorDatePicker = (function (exports, core) {
                 desynchronized: true,
                 powerPreference: 'high-performance',
             });
+            this.renderer = gl ? 'webgl2' : '2d';
             if (gl) {
                 this.gl = gl;
                 this.initGL(gl);
+                canvas.addEventListener('webglcontextlost', this.onLost);
             }
             else {
                 this.ctx2d = canvas.getContext('2d', {
                     alpha: true,
                     desynchronized: true,
                 });
+                if (!this.ctx2d)
+                    throw new Error('Neither WebGL2 nor Canvas 2D is available');
             }
         }
         initGL(gl) {
@@ -1392,7 +1406,12 @@ var capacitorDatePicker = (function (exports, core) {
             }
             return shader;
         }
+        get contextLost() {
+            return this.lost;
+        }
         drawVideoFrame(frame, displayWidth, displayHeight, stackedAlpha) {
+            if (this.lost)
+                return;
             if (this.canvas.width !== displayWidth || this.canvas.height !== displayHeight) {
                 this.canvas.width = displayWidth;
                 this.canvas.height = displayHeight;
@@ -1408,16 +1427,11 @@ var capacitorDatePicker = (function (exports, core) {
                 gl.drawArrays(gl.TRIANGLES, 0, 3);
             }
             else if (this.ctx2d) {
-                this.ctx2d.clearRect(0, 0, displayWidth, displayHeight);
-                if (stackedAlpha) {
-                    this.ctx2d.drawImage(frame, 0, 0, frame.displayWidth, frame.displayHeight / 2, 0, 0, displayWidth, displayHeight);
-                }
-                else {
-                    this.ctx2d.drawImage(frame, 0, 0, displayWidth, displayHeight);
-                }
+                drawCanvasFrame(this.ctx2d, frame, displayWidth, displayHeight, stackedAlpha);
             }
         }
         destroy() {
+            this.canvas.removeEventListener('webglcontextlost', this.onLost);
             if (this.gl) {
                 if (this.texture)
                     this.gl.deleteTexture(this.texture);
@@ -1429,6 +1443,22 @@ var capacitorDatePicker = (function (exports, core) {
             }
             this.ctx2d = null;
         }
+    }
+    // Also embedded in the worker. Keep this function self-contained.
+    function drawCanvasFrame(ctx, frame, width, height, alpha) {
+        ctx.clearRect(0, 0, width, height);
+        if (!alpha) {
+            ctx.drawImage(frame, 0, 0, width, height);
+            return;
+        }
+        const half = frame.displayHeight / 2;
+        ctx.drawImage(frame, 0, 0, frame.displayWidth, half, 0, 0, width, height);
+        const color = ctx.getImageData(0, 0, width, height);
+        ctx.drawImage(frame, 0, half, frame.displayWidth, half, 0, 0, width, height);
+        const mask = ctx.getImageData(0, 0, width, height);
+        for (let i = 0; i < color.data.length; i += 4)
+            color.data[i + 3] = mask.data[i];
+        ctx.putImageData(color, 0, 0);
     }
 
     const WIRE_MAGIC = 0x434e5346; // "CNSF"
@@ -1523,6 +1553,8 @@ var capacitorDatePicker = (function (exports, core) {
         cleanupInput = null;
         inputSeq = 0;
         started = false;
+        nativeStart;
+        stopping;
         acknowledgeFrames = false;
         awaitingKeyFrame = true;
         currentCodec = '';
@@ -1544,9 +1576,21 @@ var capacitorDatePicker = (function (exports, core) {
             this.surfaceId = options.surfaceId ?? `surf_${Math.random().toString(36).slice(2, 10)}`;
         }
         async start() {
+            if (this.stopping)
+                await this.stopping;
             if (this.started)
                 return;
             this.started = true;
+            this.droppedFrames = this.frameCount = this.byteCount = this.encodeUsSum = this.decodeMsSum = 0;
+            try {
+                await this.open();
+            }
+            catch (error) {
+                await this.stop();
+                throw error;
+            }
+        }
+        async open() {
             const dpr = Math.min(window.devicePixelRatio || 1, 2);
             const rect = this.canvas.getBoundingClientRect();
             const width = this.options.width ?? Math.max(128, Math.round((rect.width || 320) * dpr));
@@ -1569,7 +1613,7 @@ var capacitorDatePicker = (function (exports, core) {
             }
             this.acknowledgeFrames =
                 ['ios', 'android'].includes(core.Capacitor.getPlatform()) && this.options.producer === 'demo-metal';
-            const res = await NativeSurface.startSurface({
+            this.nativeStart = NativeSurface.startSurface({
                 surfaceId: this.surfaceId,
                 producer: this.options.producer,
                 width,
@@ -1579,6 +1623,9 @@ var capacitorDatePicker = (function (exports, core) {
                 alpha: this.currentStackedAlpha,
                 options: this.acknowledgeFrames ? { ...this.options.options, frameFeedback: '1' } : this.options.options,
             });
+            const res = await this.nativeStart;
+            if (!this.started)
+                return;
             this.currentWidth = res.width;
             this.currentHeight = res.height;
             this.currentStackedAlpha = res.stackedAlpha;
@@ -1618,9 +1665,18 @@ var capacitorDatePicker = (function (exports, core) {
             }
         }
         async stop() {
+            if (this.stopping)
+                return this.stopping;
             if (!this.started)
                 return;
             this.started = false;
+            this.stopping = this.close().finally(() => {
+                this.stopping = undefined;
+            });
+            return this.stopping;
+        }
+        async close() {
+            this.pendingDecodeStarts.clear();
             this.resizeObserver?.disconnect();
             this.resizeObserver = null;
             this.cleanupInput?.();
@@ -1639,6 +1695,7 @@ var capacitorDatePicker = (function (exports, core) {
                 this.workerUrl = null;
             }
             if (this.ws) {
+                this.ws.onmessage = this.ws.onerror = this.ws.onclose = null;
                 this.ws.close();
                 this.ws = null;
             }
@@ -1655,8 +1712,10 @@ var capacitorDatePicker = (function (exports, core) {
                 this.renderer.destroy();
                 this.renderer = null;
             }
-            if (core.Capacitor.isNativePlatform()) {
-                await NativeSurface.stopSurface({ surfaceId: this.surfaceId }).catch(() => undefined);
+            if (this.nativeStart) {
+                const start = this.nativeStart;
+                this.nativeStart = undefined;
+                await start.then(() => NativeSurface.stopSurface({ surfaceId: this.surfaceId })).catch(() => undefined);
             }
         }
         frameDrawn(timestampUs) {
@@ -1754,7 +1813,7 @@ var capacitorDatePicker = (function (exports, core) {
         }
         // MARK: - Main-thread WebCodecs + WebGL2 Pipeline
         startMainThreadPipeline(wsUrl, subprotocol) {
-            this.renderer = new WebGLFrameRenderer(this.canvas);
+            this.renderer = new WebGLFrameRenderer(this.canvas, this.options.onError);
             this.lastStatsTime = performance.now();
             const ws = new WebSocket(wsUrl, [subprotocol]);
             ws.binaryType = 'arraybuffer';
@@ -1762,8 +1821,14 @@ var capacitorDatePicker = (function (exports, core) {
             ws.onmessage = (event) => {
                 if (!(event.data instanceof ArrayBuffer))
                     return;
-                this.handleBinaryPacket(event.data);
+                try {
+                    this.handleBinaryPacket(event.data);
+                }
+                catch (error) {
+                    this.options.onError?.(new Error(String(error)));
+                }
             };
+            ws.onclose = (event) => this.options.onError?.(new Error(`WebSocket closed (${event.code})`));
             ws.onerror = () => {
                 this.options.onError?.(new Error('NativeSurface WebSocket connection failed'));
             };
@@ -1836,9 +1901,19 @@ var capacitorDatePicker = (function (exports, core) {
                         if (this.pendingDecodeStarts.size > 32) {
                             this.pendingDecodeStarts.clear();
                         }
-                        this.renderer?.drawVideoFrame(frame, this.currentWidth, this.currentHeight, this.currentStackedAlpha);
-                        this.frameDrawn(frame.timestamp);
-                        frame.close();
+                        try {
+                            if (!this.renderer || this.renderer.contextLost)
+                                return;
+                            this.renderer.drawVideoFrame(frame, this.currentWidth, this.currentHeight, this.currentStackedAlpha);
+                            this.frameDrawn(frame.timestamp);
+                        }
+                        catch (error) {
+                            this.options.onError?.(new Error(String(error)));
+                            return;
+                        }
+                        finally {
+                            frame.close();
+                        }
                         this.recordTelemetryFrame('main-webcodecs');
                     },
                     error: (err) => {
@@ -1883,6 +1958,8 @@ var capacitorDatePicker = (function (exports, core) {
                     height: this.currentHeight,
                     stackedAlpha: this.currentStackedAlpha,
                     rendererMode: mode,
+                    renderer: this.renderer?.renderer ?? '2d',
+                    rendererReason: this.renderer?.renderer === '2d' ? 'WebGL2 unavailable' : undefined,
                     codec: this.currentCodec,
                 });
                 this.frameCount = 0;
@@ -1899,6 +1976,10 @@ var capacitorDatePicker = (function (exports, core) {
             this.workerUrl = URL.createObjectURL(blob);
             const worker = new Worker(this.workerUrl);
             this.worker = worker;
+            worker.onerror = (event) => {
+                if (this.worker === worker)
+                    this.options.onError?.(new Error(event.message || 'Surface worker failed'));
+            };
             worker.onmessage = (e) => {
                 const msg = e.data;
                 if (this.worker !== worker)
@@ -1928,7 +2009,7 @@ var capacitorDatePicker = (function (exports, core) {
             this.canvas.height = height;
             const ctx = this.canvas.getContext('2d', { alpha: true });
             if (!ctx)
-                return;
+                throw new Error('Canvas 2D unavailable');
             this.lastStatsTime = performance.now();
             this.currentCodec = 'web-canvas2d-sim';
             const startT = performance.now();
@@ -1997,6 +2078,8 @@ let lastStats = performance.now();
 const decodeStarts = new Map();
 let configuredFormat = '';
 
+const drawCanvasFrame = ${drawCanvasFrame.toString()};
+let lost = false;
 function initRenderer(offscreen) {
   canvas = offscreen;
   gl = canvas.getContext('webgl2', {
@@ -2010,8 +2093,13 @@ function initRenderer(offscreen) {
   });
   if (!gl) {
     ctx2d = canvas.getContext('2d', { alpha: true });
+    if (!ctx2d) throw new Error('Neither WebGL2 nor Canvas 2D is available');
     return;
   }
+  canvas.addEventListener('webglcontextlost', () => {
+    lost = true;
+    self.postMessage({type:'error', message:'WebGL2 context lost (possible context limit)'});
+  });
   const compile = (type, src) => {
     const s = gl.createShader(type);
     gl.shaderSource(s, src);
@@ -2045,6 +2133,7 @@ function initRenderer(offscreen) {
   gl.attachShader(program, vs);
   gl.attachShader(program, fs);
   gl.linkProgram(program);
+  if (!gl.getProgramParameter(program, gl.LINK_STATUS)) throw new Error('WebGL2 link failed');
   tex = gl.createTexture();
   gl.bindTexture(gl.TEXTURE_2D, tex);
   gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
@@ -2068,8 +2157,7 @@ function drawFrame(frame) {
     gl.uniform1f(uStackedAlpha, curAlpha ? 1.0 : 0.0);
     gl.drawArrays(gl.TRIANGLES, 0, 3);
   } else if (ctx2d) {
-    ctx2d.clearRect(0, 0, curW, curH);
-    ctx2d.drawImage(frame, 0, 0, frame.displayWidth, curAlpha ? frame.displayHeight / 2 : frame.displayHeight, 0, 0, curW, curH);
+    drawCanvasFrame(ctx2d, frame, curW, curH, curAlpha);
   }
 }
 
@@ -2092,6 +2180,8 @@ function emitStats() {
         height: curH,
         stackedAlpha: curAlpha,
         rendererMode: 'worker-webcodecs',
+        renderer: gl ? 'webgl2' : '2d',
+        rendererReason: gl ? undefined : 'WebGL2 unavailable',
         codec: curCodec,
       },
     });
@@ -2133,7 +2223,8 @@ function handlePacket(buf) {
             decodeMsSum += performance.now() - st;
           }
           if (decodeStarts.size > 32) decodeStarts.clear();
-          drawFrame(frame);
+          if (lost) { frame.close(); return; }
+          try { drawFrame(frame); } catch (error) { frame.close(); throw error; }
           if (drawAck && ws.readyState === WebSocket.OPEN) {
             drawAck.setUint32(20, Math.round(frame.timestamp / 1000), true);
             ws.send(drawAck.buffer);
@@ -2205,6 +2296,7 @@ self.onmessage = (e) => {
     ws.onmessage = (ev) => {
       if (ev.data instanceof ArrayBuffer) handlePacket(ev.data);
     };
+    ws.onclose = (event) => self.postMessage({ type: 'error', message: 'Worker WebSocket closed (' + event.code + ')' });
     ws.onerror = () => self.postMessage({ type: 'error', message: 'Worker WebSocket error' });
   } else if (m.type === 'input') {
     if (ws && ws.readyState === WebSocket.OPEN) ws.send(m.buffer);
@@ -2229,6 +2321,7 @@ self.onmessage = (e) => {
         rafPending = false;
         mounted = false;
         visible = true;
+        resolvedPlacement = null;
         constructor(element, options) {
             this.element = element;
             this.options = options;
@@ -2236,21 +2329,36 @@ self.onmessage = (e) => {
         }
         async mount() {
             if (this.mounted)
-                return this.options.placement ?? 'same-layer';
+                return this.resolvedPlacement ?? this.options.placement ?? 'same-layer';
             this.mounted = true;
             if (!core.Capacitor.isNativePlatform()) {
-                return this.options.placement ?? 'same-layer';
+                this.resolvedPlacement = this.options.placement ?? 'same-layer';
+                return this.resolvedPlacement;
             }
             const rect = this.readRect(this.element);
             const scrollContainerRect = this.options.scrollContainer ? this.readRect(this.options.scrollContainer) : undefined;
-            const result = await NativeSurface.mountNativeView({
-                surfaceId: this.surfaceId,
-                viewType: this.options.viewType,
-                rect,
-                scrollContainerRect,
-                placement: this.options.placement ?? 'same-layer',
-                options: this.options.options,
-            });
+            let result;
+            try {
+                result = await NativeSurface.mountNativeView({
+                    surfaceId: this.surfaceId,
+                    viewType: this.options.viewType,
+                    rect,
+                    scrollContainerRect,
+                    placement: this.options.placement ?? 'same-layer',
+                    options: this.options.options,
+                });
+            }
+            catch (error) {
+                this.mounted = false;
+                this.resolvedPlacement = null;
+                throw error;
+            }
+            if (!this.mounted) {
+                // Unmounted while mountNativeView was in flight; clean up native view and skip attaching listeners.
+                await NativeSurface.unmountNativeView({ surfaceId: this.surfaceId }).catch(() => undefined);
+                return result.resolvedPlacement;
+            }
+            this.resolvedPlacement = result.resolvedPlacement;
             const scheduleSync = () => {
                 if (this.rafPending || !this.mounted)
                     return;
@@ -2297,6 +2405,7 @@ self.onmessage = (e) => {
             if (!this.mounted)
                 return;
             this.mounted = false;
+            this.resolvedPlacement = null;
             this.resizeObserver?.disconnect();
             this.resizeObserver = null;
             if (this.scrollTarget && this.onScrollBound) {

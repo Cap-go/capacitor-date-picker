@@ -56,19 +56,26 @@ public class DatePickerSurfaceOptionsTest {
             new WeakReference<>(null)
         );
 
+        int inspectedCallbacks = 0;
         for (Field holder : DatePickerViewProvider.class.getDeclaredFields()) {
             if (Modifier.isStatic(holder.getModifiers())) {
                 continue;
             }
             holder.setAccessible(true);
             Object value = holder.get(provider);
-            if (value == null || !value.getClass().getName().contains("DatePickerPlugin")) {
+            // The options supplier and the date listener are the callbacks the factory creates.
+            if (
+                !(value instanceof DatePickerViewProvider.BaseOptionsSupplier) &&
+                !(value instanceof DatePickerViewProvider.OnDateChangeListener)
+            ) {
                 continue;
             }
+            inspectedCallbacks++;
             for (Field captured : value.getClass().getDeclaredFields()) {
                 assertNotEquals(DatePickerPlugin.class, captured.getType());
             }
         }
+        assertEquals(2, inspectedCallbacks);
     }
 
     @Test
