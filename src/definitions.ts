@@ -21,7 +21,23 @@ export type DatePickerSurfacePickerMode = Exclude<DatePickerMode, 'range'>;
 /**
  * Capacitor config for `plugins.DatePicker`.
  */
-export interface DatePickerConfig {
+export interface DatePickerConfig extends DatePickerBaseOptions {
+  /**
+   * Config defaults applied on iOS only.
+   */
+  ios?: DatePickerIosOptions;
+  /**
+   * Config defaults applied on Android only.
+   */
+  android?: DatePickerAndroidOptions;
+  /**
+   * Default title of the range picker's start step.
+   */
+  startTitle?: string;
+  /**
+   * Default title of the range picker's end step.
+   */
+  endTitle?: string;
   /**
    * Compile in the embedded pickers (`DatePickerSurface`, built on Native Surface).
    * Disabled by default. Run `bunx cap sync` and rebuild the native app after changing it.

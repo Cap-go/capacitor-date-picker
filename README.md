@@ -159,7 +159,7 @@ end
 
 ### Upgrading from 9.2.x or earlier
 
-You can remove `@capgo/capacitor-native-surface` from your app's dependencies. If you use `DatePickerSurface`, set `plugins.DatePicker.nativeSurface: true` as shown above, then run `bunx cap sync`.
+You can remove `@capgo/capacitor-native-surface` from your app's dependencies. If you use `DatePickerSurface`, set `plugins.DatePicker.nativeSurface: true` as shown above, then run `bunx cap sync`. CocoaPods apps also add the Podfile entries shown above.
 
 Apps that load `dist/plugin.js` with a script tag need no extra script; the web code of native-surface is bundled in it.
 
