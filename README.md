@@ -88,7 +88,7 @@ This is Capgo's maintained alternative to `@capacitor-community/date-picker`. Th
 v9 of `@capgo/capacitor-date-picker` targets Capacitor 9. Update Capacitor and this plugin together, then sync the native projects:
 
 ```bash
-npm install @capacitor/core@^9.0.0 @capacitor/cli@^9.0.0 @capacitor/ios@^9.0.0 @capacitor/android@^9.0.0 @capgo/capacitor-date-picker@^9.0.0
+npm install @capacitor/core@^9.0.0 @capacitor/cli@^9.0.0 @capacitor/ios@^9.0.0 @capacitor/android@^9.0.0 @capgo/capacitor-date-picker@^9.0.0 @capgo/capacitor-native-surface@^9.0.0
 npx cap sync
 ```
 
@@ -122,9 +122,22 @@ Use the `capacitor-plugins` skill from `cap-go/capacitor-skills` to install the 
 If you prefer Manual Setup, install the plugin by running the following commands and follow the platform-specific instructions below:
 
 ```bash
-npm install @capgo/capacitor-date-picker
+npm install @capgo/capacitor-date-picker @capgo/capacitor-native-surface
 npx cap sync
 ```
+
+`@capgo/capacitor-native-surface` must be a direct dependency of your app, even if you only use the modal picker: `npx cap sync` only links the plugins listed in your app's own `package.json`, and the Android build fails without it.
+
+### Upgrading from 9.1.x or earlier
+
+Add the new dependency when you update the plugin, then sync:
+
+```bash
+npm install @capgo/capacitor-date-picker@latest @capgo/capacitor-native-surface@^9.0.0
+npx cap sync
+```
+
+Apps that load `dist/plugin.js` with a script tag need no extra script; the web code of native-surface is bundled in it.
 
 ## Usage
 
@@ -164,6 +177,35 @@ const range = await DatePicker.presentRange({
 console.log(range.start, range.end);
 ```
 
+### Embedded Inline & Canvas Mode (`DatePickerSurface`)
+
+Embed a genuine native iOS `UIDatePicker` / Android `DatePicker` directly inside an HTML form (`mode: 'same-layer'`, powered by `@capgo/capacitor-native-surface` Mode B) or render it inside a DOM `<canvas>` with stacked alpha transparency (`mode: 'canvas'`, Mode A):
+
+```ts
+import { DatePickerSurface } from '@capgo/capacitor-date-picker';
+
+// Mode B: inline native date picker embedded inside an HTML form container
+const inlinePicker = new DatePickerSurface(document.querySelector('#picker-slot')!, {
+  mode: 'same-layer',
+  pickerMode: 'date',
+  style: 'inline',
+  date: '2026-05-27',
+  theme: 'auto',
+  onChange: ({ value }) => console.log('Selected:', value),
+});
+await inlinePicker.start();
+
+// Mode A: native date picker streamed into a DOM <canvas> with stacked alpha
+const canvasPicker = new DatePickerSurface(document.querySelector('canvas#picker-canvas')!, {
+  mode: 'canvas',
+  pickerMode: 'dateAndTime',
+  style: 'wheels',
+  alpha: true,
+  onChange: ({ value }) => console.log('Canvas selected:', value),
+});
+await canvasPicker.start();
+```
+
 ## Platform Notes
 
 - iOS uses `UIDatePicker` with Auto Layout so the picker survives screen rotation.
@@ -179,6 +221,8 @@ console.log(range.start, range.end);
 * [`presentRange(...)`](#presentrange)
 * [`hide()`](#hide)
 * [`getPluginVersion()`](#getpluginversion)
+* [`addListener('datePickerChange', ...)`](#addlistenerdatepickerchange-)
+* [`removeAllListeners()`](#removealllisteners)
 * [Interfaces](#interfaces)
 * [Type Aliases](#type-aliases)
 
@@ -242,6 +286,35 @@ getPluginVersion() => Promise<PluginVersionResult>
 Returns the platform implementation version marker.
 
 **Returns:** <code>Promise&lt;<a href="#pluginversionresult">PluginVersionResult</a>&gt;</code>
+
+--------------------
+
+
+### addListener('datePickerChange', ...)
+
+```typescript
+addListener(eventName: 'datePickerChange', listenerFunc: (event: DatePickerChangeEvent) => void) => Promise<PluginListenerHandle>
+```
+
+Subscribe to selection changes emitted by embedded native `DatePickerSurface` pickers.
+
+| Param              | Type                                                                                        |
+| ------------------ | ------------------------------------------------------------------------------------------- |
+| **`eventName`**    | <code>'datePickerChange'</code>                                                             |
+| **`listenerFunc`** | <code>(event: <a href="#datepickerchangeevent">DatePickerChangeEvent</a>) =&gt; void</code> |
+
+**Returns:** <code>Promise&lt;<a href="#pluginlistenerhandle">PluginListenerHandle</a>&gt;</code>
+
+--------------------
+
+
+### removeAllListeners()
+
+```typescript
+removeAllListeners() => Promise<void>
+```
+
+Remove all listeners attached to this plugin.
 
 --------------------
 
@@ -312,6 +385,24 @@ Returns the platform implementation version marker.
 | Prop          | Type                |
 | ------------- | ------------------- |
 | **`version`** | <code>string</code> |
+
+
+#### PluginListenerHandle
+
+| Prop         | Type                                      |
+| ------------ | ----------------------------------------- |
+| **`remove`** | <code>() =&gt; Promise&lt;void&gt;</code> |
+
+
+#### DatePickerChangeEvent
+
+Event payload emitted when an embedded native `DatePickerSurface` selection changes.
+
+| Prop            | Type                | Description                                                   |
+| --------------- | ------------------- | ------------------------------------------------------------- |
+| **`surfaceId`** | <code>string</code> | Identifier of the surface or inline native view that changed. |
+| **`value`**     | <code>string</code> | Formatted selected date/time string.                          |
+| **`timestamp`** | <code>number</code> | Unix timestamp in milliseconds for the selected date/time.    |
 
 
 ### Type Aliases

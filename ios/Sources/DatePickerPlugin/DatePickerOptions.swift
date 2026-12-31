@@ -141,6 +141,56 @@ final class DatePickerOptions: NSCopying {
         return options
     }
 
+    func merged(withSurfaceOptions surfaceOptions: [String: String]) -> DatePickerOptions {
+        let options = clone()
+        options.applySurfaceDisplayOptions(surfaceOptions)
+        options.applySurfaceValueOptions(surfaceOptions)
+        return options
+    }
+
+    private func applySurfaceDisplayOptions(_ surfaceOptions: [String: String]) {
+        style = nonEmptySurfaceValue("style", in: surfaceOptions) ?? style
+        theme = nonEmptySurfaceValue("theme", in: surfaceOptions) ?? theme
+        mode = nonEmptySurfaceValue("mode", in: surfaceOptions) ?? mode
+        format = nonEmptySurfaceValue("format", in: surfaceOptions) ?? format
+        timezone = nonEmptySurfaceValue("timezone", in: surfaceOptions) ?? timezone
+        locale = nonEmptySurfaceValue("locale", in: surfaceOptions) ?? locale
+        bgColor = nonEmptySurfaceValue("bgColor", in: surfaceOptions) ?? bgColor
+        fontColor = nonEmptySurfaceValue("fontColor", in: surfaceOptions) ?? fontColor
+    }
+
+    private func applySurfaceValueOptions(_ surfaceOptions: [String: String]) {
+        if let is24hRaw = surfaceOptions["is24h"] {
+            is24h = is24hRaw == "true" || is24hRaw == "1"
+        }
+        if let stepRaw = surfaceOptions["minuteStep"], let step = Int(stepRaw) {
+            minuteStep = DatePickerOptions.sanitizeMinuteStep(step)
+        }
+        if let parsed = parseSurfaceDate("date", in: surfaceOptions) {
+            date = parsed
+        }
+        if let parsed = parseSurfaceDate("min", in: surfaceOptions) {
+            min = parsed
+        }
+        if let parsed = parseSurfaceDate("max", in: surfaceOptions) {
+            max = parsed
+        }
+    }
+
+    private func parseSurfaceDate(_ key: String, in surfaceOptions: [String: String]) -> Date? {
+        guard let raw = nonEmptySurfaceValue(key, in: surfaceOptions) else {
+            return nil
+        }
+        return try? DateParser.parse(raw, options: self)
+    }
+
+    private func nonEmptySurfaceValue(_ key: String, in surfaceOptions: [String: String]) -> String? {
+        guard let value = surfaceOptions[key], !value.isEmpty else {
+            return nil
+        }
+        return value
+    }
+
     private static func sanitizeMinuteStep(_ step: Int) -> Int {
         let allowed = [1, 2, 3, 4, 5, 6, 10, 12, 15, 20, 30]
         return allowed.min(by: { abs($0 - step) < abs($1 - step) }) ?? 1

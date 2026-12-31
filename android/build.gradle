@@ -47,10 +47,17 @@ repositories {
     mavenCentral()
 }
 
+if (findProject(':capgo-capacitor-native-surface') == null) {
+    throw new GradleException(
+        "@capgo/capacitor-date-picker requires @capgo/capacitor-native-surface as a direct dependency of your app. " +
+        "Run 'npm install @capgo/capacitor-native-surface' and then 'npx cap sync'."
+    )
+}
 
 dependencies {
     implementation fileTree(dir: 'libs', include: ['*.jar'])
     implementation project(':capacitor-android')
+    implementation project(':capgo-capacitor-native-surface')
     annotationProcessor project(':capacitor-android')
     implementation "androidx.appcompat:appcompat:$androidxAppCompatVersion"
     testImplementation "junit:junit:$junitVersion"

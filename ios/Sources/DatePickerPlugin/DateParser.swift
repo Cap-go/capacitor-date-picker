@@ -23,6 +23,8 @@ enum DateParser {
             return dateOnly
         }
 
+        // An ISO timestamp with an offset is an instant in every mode, like on Android and web, even when
+        // the configured format would match its Z as literal text.
         if let isoDate = parseISO(value) {
             return isoDate
         }
@@ -42,9 +44,10 @@ enum DateParser {
 
     static func format(_ date: Date, options: DatePickerOptions) -> String {
         let formatter = DateFormatter()
-        formatter.dateFormat = normalizeFormat(options.format)
+        let format = normalizeFormat(options.format)
+        formatter.dateFormat = format
         formatter.locale = options.localeValue
-        formatter.timeZone = options.timeZoneValue
+        formatter.timeZone = formatTimeZone(format, options: options)
         return formatter.string(from: date)
     }
 
@@ -59,11 +62,22 @@ enum DateParser {
             .replacingOccurrences(of: "sss", with: "SSS")
     }
 
+    /// A full date and time ending in a literal Z is a UTC timestamp; every other format holds wall-clock
+    /// time in the configured timezone. The Android and web parsers follow the same rule.
+    private static func formatTimeZone(_ format: String, options: DatePickerOptions) -> TimeZone {
+        let fields = format.replacingOccurrences(of: "'[^']*'", with: "", options: .regularExpression)
+        let isUTC = format.hasSuffix("Z'")
+            && ["y", "d"].allSatisfy { fields.contains($0) }
+            && fields.contains { "ML".contains($0) }
+            && fields.contains { "HhKk".contains($0) }
+        return isUTC ? TimeZone(secondsFromGMT: 0) ?? options.timeZoneValue : options.timeZoneValue
+    }
+
     private static func parse(_ value: String, format: String, options: DatePickerOptions) -> Date? {
         let formatter = DateFormatter()
         formatter.dateFormat = format
         formatter.locale = options.localeValue
-        formatter.timeZone = options.timeZoneValue
+        formatter.timeZone = formatTimeZone(format, options: options)
         formatter.isLenient = false
         return formatter.date(from: value)
     }
@@ -77,7 +91,14 @@ enum DateParser {
 
         let standard = ISO8601DateFormatter()
         standard.formatOptions = [.withInternetDateTime]
-        return standard.date(from: value)
+        if let date = standard.date(from: value) {
+            return date
+        }
+
+        let withoutSeconds = DateFormatter()
+        withoutSeconds.locale = Locale(identifier: "en_US_POSIX")
+        withoutSeconds.dateFormat = "yyyy-MM-dd'T'HH:mmXXXXX"
+        return withoutSeconds.date(from: value)
     }
 
     private static func parseDateOnly(_ value: String, options: DatePickerOptions) -> Date? {

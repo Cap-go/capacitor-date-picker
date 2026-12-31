@@ -1,10 +1,3 @@
-import { registerPlugin } from '@capacitor/core';
-
-import type { DatePickerPlugin } from './definitions';
-
-const DatePicker = registerPlugin<DatePickerPlugin>('DatePicker', {
-  web: () => import('./web').then((m) => new m.DatePickerWeb()),
-});
-
 export * from './definitions';
-export { DatePicker };
+export { DatePicker } from './plugin';
+export { DatePickerSurface, type DatePickerSurfaceConfig, type DatePickerSurfaceOptions } from './date-picker-surface';

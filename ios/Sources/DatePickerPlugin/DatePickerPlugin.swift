@@ -1,4 +1,9 @@
 import Capacitor
+#if canImport(CapgoNativeSurfaceCore)
+import CapgoNativeSurfaceCore
+#elseif canImport(CapgoCapacitorNativeSurface)
+import CapgoCapacitorNativeSurface
+#endif
 import Foundation
 
 @objc(DatePickerPlugin)
@@ -17,9 +22,29 @@ public class DatePickerPlugin: CAPPlugin, CAPBridgedPlugin {
     private var activeView: DatePickerView?
     private var activeCall: CAPPluginCall?
     private var activeIsRange = false
+    #if canImport(CapgoNativeSurfaceCore) || canImport(CapgoCapacitorNativeSurface)
+    private lazy var viewProvider = DatePickerViewProvider(baseOptionsProvider: { [weak self] in
+        self?.baseOptions ?? DatePickerOptions()
+    })
+    #endif
 
     override public func load() {
+        super.load()
         baseOptions = DatePickerOptions.fromConfig(getConfig())
+        #if canImport(CapgoNativeSurfaceCore) || canImport(CapgoCapacitorNativeSurface)
+        viewProvider.onDateChange = { [weak self] surfaceId, date, options in
+            self?.notifyListeners("datePickerChange", data: [
+                "surfaceId": surfaceId,
+                "value": DateParser.format(date, options: options),
+                "timestamp": Int64((date.timeIntervalSince1970 * 1000.0).rounded())
+            ])
+        }
+        NativeSurfaceRegistry.shared.registerViewProvider(viewProvider)
+        let provider = viewProvider
+        NativeSurfaceRegistry.shared.registerProducer(type: "date-picker") {
+            DatePickerSurfaceProducer(viewProvider: provider)
+        }
+        #endif
     }
 
     @objc func present(_ call: CAPPluginCall) {

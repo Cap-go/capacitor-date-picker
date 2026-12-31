@@ -6,6 +6,7 @@ import com.getcapacitor.PluginConfig;
 import java.text.ParseException;
 import java.util.Date;
 import java.util.Locale;
+import java.util.Map;
 import java.util.TimeZone;
 import org.json.JSONObject;
 
@@ -23,6 +24,7 @@ class DatePickerOptions {
     String endTitle;
     String doneText;
     String cancelText;
+    String bgColor;
     boolean is24h = false;
     int minuteStep = 1;
     Date date;
@@ -79,6 +81,65 @@ class DatePickerOptions {
         return options;
     }
 
+    DatePickerOptions copyWithSurfaceOptions(Map<String, String> surfaceOptions) {
+        DatePickerOptions options = copy();
+        if (surfaceOptions == null || surfaceOptions.isEmpty()) {
+            return options;
+        }
+        String themeValue = surfaceOptions.get("theme");
+        if (themeValue != null && !themeValue.isEmpty()) {
+            options.theme = themeValue;
+        }
+        String modeValue = surfaceOptions.get("mode");
+        if (modeValue != null && !modeValue.isEmpty()) {
+            options.mode = modeValue;
+        }
+        String formatValue = surfaceOptions.get("format");
+        if (formatValue != null && !formatValue.isEmpty()) {
+            options.format = formatValue;
+        }
+        String timezoneValue = surfaceOptions.get("timezone");
+        if (timezoneValue != null && !timezoneValue.isEmpty()) {
+            options.timezone = timezoneValue;
+        }
+        String localeValue = surfaceOptions.get("locale");
+        if (localeValue != null && !localeValue.isEmpty()) {
+            options.locale = localeValue;
+        }
+        String bgColorValue = surfaceOptions.get("bgColor");
+        if (bgColorValue != null && !bgColorValue.isEmpty()) {
+            options.bgColor = bgColorValue;
+        }
+        String is24hValue = surfaceOptions.get("is24h");
+        if (is24hValue != null && !is24hValue.isEmpty()) {
+            options.is24h = "true".equalsIgnoreCase(is24hValue) || "1".equals(is24hValue);
+        }
+        String minuteStepValue = surfaceOptions.get("minuteStep");
+        if (minuteStepValue != null && !minuteStepValue.isEmpty()) {
+            try {
+                options.minuteStep = sanitizeStep(Integer.parseInt(minuteStepValue));
+            } catch (NumberFormatException ignored) {
+                // Keep existing step on invalid numeric input.
+            }
+        }
+        options.date = parseSafely(surfaceOptions.get("date"), options, options.date);
+        options.min = parseSafely(surfaceOptions.get("min"), options, options.min);
+        options.max = parseSafely(surfaceOptions.get("max"), options, options.max);
+        return options;
+    }
+
+    private static Date parseSafely(String value, DatePickerOptions options, Date fallback) {
+        if (value == null || value.isEmpty()) {
+            return fallback;
+        }
+        try {
+            Date parsed = DateParser.parse(value, options);
+            return parsed != null ? parsed : fallback;
+        } catch (ParseException ignored) {
+            return fallback;
+        }
+    }
+
     Locale localeValue() {
         if (locale == null || locale.isEmpty()) {
             return Locale.getDefault();
@@ -105,6 +166,7 @@ class DatePickerOptions {
         copy.endTitle = endTitle;
         copy.doneText = doneText;
         copy.cancelText = cancelText;
+        copy.bgColor = bgColor;
         copy.is24h = is24h;
         copy.minuteStep = minuteStep;
         copy.date = date;

@@ -10,18 +10,23 @@ let package = Package(
             targets: ["DatePickerPlugin"])
     ],
     dependencies: [
-        .package(url: "https://github.com/ionic-team/capacitor.git", from: "9.0.0")
+        .package(url: "https://github.com/ionic-team/capacitor.git", from: "9.0.0"),
+        .package(url: "https://github.com/Cap-go/capacitor-native-surface.git", from: "9.0.1")
     ],
     targets: [
         .target(
             name: "DatePickerPlugin",
             dependencies: [
-                .product(name: "Capacitor", package: "capacitor")
+                .product(name: "Capacitor", package: "capacitor"),
+                .product(name: "CapgoNativeSurfaceCore", package: "capacitor-native-surface")
             ],
             path: "ios/Sources/DatePickerPlugin"),
         .testTarget(
             name: "DatePickerPluginTests",
-            dependencies: ["DatePickerPlugin"],
+            dependencies: [
+                "DatePickerPlugin",
+                .product(name: "CapgoNativeSurfaceCore", package: "capacitor-native-surface")
+            ],
             path: "ios/Tests/DatePickerPluginTests")
     ]
 )

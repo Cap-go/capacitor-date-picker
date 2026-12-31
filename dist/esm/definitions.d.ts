@@ -1,10 +1,22 @@
+import type { PluginListenerHandle } from '@capacitor/core';
 export type DatePickerMode = 'time' | 'date' | 'dateAndTime' | 'countDownTimer' | 'yearAndMonth' | 'range';
 export type DatePickerTheme = 'light' | 'dark' | 'auto' | string;
 export type DatePickerIosStyle = 'wheels' | 'inline' | 'compact' | 'automatic';
+/**
+ * Embedded rendering mode for `DatePickerSurface`.
+ * - `'canvas'`: Mode A offscreen native picker streamed into a DOM `<canvas>` with stacked alpha.
+ * - `'same-layer'`: Mode B genuine inline native `UIDatePicker` / Android `DatePicker` hosted via `NativeViewController`.
+ */
+export type DatePickerSurfaceMode = 'canvas' | 'same-layer';
+/**
+ * Picker modes supported by embedded `DatePickerSurface` views.
+ */
+export type DatePickerSurfacePickerMode = Exclude<DatePickerMode, 'range'>;
 export interface DatePickerBaseOptions {
     /**
      * Output and custom input format. Common Unicode/Java patterns and Moment-style
-     * aliases such as YYYY-MM-DD are accepted.
+     * aliases such as YYYY-MM-DD are accepted. A full date and time format ending in a
+     * literal `Z`, like the default, reads and writes UTC; other formats use `timezone`.
      *
      * @default "yyyy-MM-dd'T'HH:mm:ss.SSS'Z'"
      */
@@ -30,7 +42,9 @@ export interface DatePickerBaseOptions {
     theme?: DatePickerTheme;
     /**
      * IANA timezone identifier, GMT offset, or UTC. Date-only values stay on the
-     * chosen calendar day instead of drifting across timezones.
+     * chosen calendar day instead of drifting across timezones. ISO values with an
+     * offset, such as `2026-05-27T23:00:00Z`, are instants in every mode, even when
+     * `format` contains a literal `Z`; other values are wall-clock times.
      */
     timezone?: string;
     /**
@@ -151,6 +165,23 @@ export interface DatePickerRangeResult {
 export interface PluginVersionResult {
     version: string;
 }
+/**
+ * Event payload emitted when an embedded native `DatePickerSurface` selection changes.
+ */
+export interface DatePickerChangeEvent {
+    /**
+     * Identifier of the surface or inline native view that changed.
+     */
+    surfaceId: string;
+    /**
+     * Formatted selected date/time string.
+     */
+    value: string;
+    /**
+     * Unix timestamp in milliseconds for the selected date/time.
+     */
+    timestamp: number;
+}
 export interface DatePickerPlugin {
     /**
      * Present the date picker.
@@ -169,4 +200,12 @@ export interface DatePickerPlugin {
      * Returns the platform implementation version marker.
      */
     getPluginVersion(): Promise<PluginVersionResult>;
+    /**
+     * Subscribe to selection changes emitted by embedded native `DatePickerSurface` pickers.
+     */
+    addListener(eventName: 'datePickerChange', listenerFunc: (event: DatePickerChangeEvent) => void): Promise<PluginListenerHandle>;
+    /**
+     * Remove all listeners attached to this plugin.
+     */
+    removeAllListeners(): Promise<void>;
 }

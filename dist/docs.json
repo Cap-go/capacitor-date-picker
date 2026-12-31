@@ -64,6 +64,40 @@
           "PluginVersionResult"
         ],
         "slug": "getpluginversion"
+      },
+      {
+        "name": "addListener",
+        "signature": "(eventName: 'datePickerChange', listenerFunc: (event: DatePickerChangeEvent) => void) => Promise<PluginListenerHandle>",
+        "parameters": [
+          {
+            "name": "eventName",
+            "docs": "",
+            "type": "'datePickerChange'"
+          },
+          {
+            "name": "listenerFunc",
+            "docs": "",
+            "type": "(event: DatePickerChangeEvent) => void"
+          }
+        ],
+        "returns": "Promise<PluginListenerHandle>",
+        "tags": [],
+        "docs": "Subscribe to selection changes emitted by embedded native `DatePickerSurface` pickers.",
+        "complexTypes": [
+          "PluginListenerHandle",
+          "DatePickerChangeEvent"
+        ],
+        "slug": "addlistenerdatepickerchange-"
+      },
+      {
+        "name": "removeAllListeners",
+        "signature": "() => Promise<void>",
+        "parameters": [],
+        "returns": "Promise<void>",
+        "tags": [],
+        "docs": "Remove all listeners attached to this plugin.",
+        "complexTypes": [],
+        "slug": "removealllisteners"
       }
     ],
     "properties": []
@@ -303,6 +337,52 @@
           "docs": "",
           "complexTypes": [],
           "type": "string"
+        }
+      ]
+    },
+    {
+      "name": "PluginListenerHandle",
+      "slug": "pluginlistenerhandle",
+      "docs": "",
+      "tags": [],
+      "methods": [],
+      "properties": [
+        {
+          "name": "remove",
+          "tags": [],
+          "docs": "",
+          "complexTypes": [],
+          "type": "() => Promise<void>"
+        }
+      ]
+    },
+    {
+      "name": "DatePickerChangeEvent",
+      "slug": "datepickerchangeevent",
+      "docs": "Event payload emitted when an embedded native `DatePickerSurface` selection changes.",
+      "tags": [],
+      "methods": [],
+      "properties": [
+        {
+          "name": "surfaceId",
+          "tags": [],
+          "docs": "Identifier of the surface or inline native view that changed.",
+          "complexTypes": [],
+          "type": "string"
+        },
+        {
+          "name": "value",
+          "tags": [],
+          "docs": "Formatted selected date/time string.",
+          "complexTypes": [],
+          "type": "string"
+        },
+        {
+          "name": "timestamp",
+          "tags": [],
+          "docs": "Unix timestamp in milliseconds for the selected date/time.",
+          "complexTypes": [],
+          "type": "number"
         }
       ]
     }
