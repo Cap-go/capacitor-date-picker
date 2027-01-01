@@ -126,7 +126,7 @@ bun add @capgo/capacitor-date-picker
 bunx cap sync
 ```
 
-The modal picker (`present`, `presentRange`) works out of the box. For embedded pickers (`DatePickerSurface`), turn on Native Surface in your Capacitor config, then sync. Nothing else to install or edit: the sync hook adds the native code on iOS (Swift Package Manager) and Android. Apps using only the modal picker leave it off and ship no extra code.
+The modal picker (`present`, `presentRange`) works out of the box. For embedded pickers (`DatePickerSurface`), turn on Native Surface in your Capacitor config, then sync. Nothing else to install or edit: the sync hook adds the native code on iOS and Android. Apps using only the modal picker leave it off and ship no extra code.
 
 ```ts
 import type { CapacitorConfig } from '@capacitor/cli';
@@ -147,19 +147,9 @@ export default config;
 bunx cap sync
 ```
 
-On iOS the sync hook configures Swift Package Manager, the Capacitor 9 default. CocoaPods apps opt in by hand: add the `NativeSurface` subspec and Native Surface to `ios/App/Podfile`, outside the generated `capacitor_pods` block, then run `bunx cap sync ios`:
-
-```ruby
-target 'App' do
-  capacitor_pods
-  pod 'CapgoCapacitorDatePicker/NativeSurface', :path => '../../node_modules/@capgo/capacitor-date-picker'
-  pod 'CapgoCapacitorNativeSurface', :path => '../../node_modules/@capgo/capacitor-native-surface'
-end
-```
-
 ### Upgrading from 9.2.x or earlier
 
-You can remove `@capgo/capacitor-native-surface` from your app's dependencies. If you use `DatePickerSurface`, set `plugins.DatePicker.nativeSurface: true` as shown above, then run `bunx cap sync`. CocoaPods apps also add the Podfile entries shown above.
+You can remove `@capgo/capacitor-native-surface` from your app's dependencies. If you use `DatePickerSurface`, set `plugins.DatePicker.nativeSurface: true` as shown above, then run `bunx cap sync`.
 
 Apps that load `dist/plugin.js` with a script tag need no extra script; the web code of native-surface is bundled in it.
 

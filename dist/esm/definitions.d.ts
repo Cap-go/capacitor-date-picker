@@ -35,8 +35,7 @@ export interface DatePickerConfig extends DatePickerBaseOptions {
     /**
      * Compile in the embedded pickers (`DatePickerSurface`, built on Native Surface).
      * Disabled by default. Run `bunx cap sync` and rebuild the native app after changing it.
-     * Nothing else to install: the sync hook adds the native code on Android and on iOS with Swift Package
-     * Manager. CocoaPods apps add the Podfile entries from the README.
+     * Nothing else to install: the sync hook adds the native code on iOS and Android.
      * @default false
      */
     nativeSurface?: boolean;
