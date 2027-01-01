@@ -88,7 +88,7 @@ This is Capgo's maintained alternative to `@capacitor-community/date-picker`. Th
 v9 of `@capgo/capacitor-date-picker` targets Capacitor 9. Update Capacitor and this plugin together, then sync the native projects:
 
 ```bash
-npm install @capacitor/core@^9.0.0 @capacitor/cli@^9.0.0 @capacitor/ios@^9.0.0 @capacitor/android@^9.0.0 @capgo/capacitor-date-picker@^9.0.0 @capgo/capacitor-native-surface@^9.0.0
+npm install @capacitor/core@^9.0.0 @capacitor/cli@^9.0.0 @capacitor/ios@^9.0.0 @capacitor/android@^9.0.0 @capgo/capacitor-date-picker@^9.0.0
 npx cap sync
 ```
 
@@ -122,20 +122,34 @@ Use the `capacitor-plugins` skill from `cap-go/capacitor-skills` to install the 
 If you prefer Manual Setup, install the plugin by running the following commands and follow the platform-specific instructions below:
 
 ```bash
-npm install @capgo/capacitor-date-picker @capgo/capacitor-native-surface
-npx cap sync
+bun add @capgo/capacitor-date-picker
+bunx cap sync
 ```
 
-`@capgo/capacitor-native-surface` must be a direct dependency of your app, even if you only use the modal picker: `npx cap sync` only links the plugins listed in your app's own `package.json`, and the Android build fails without it.
+The modal picker (`present`, `presentRange`) works out of the box. For embedded pickers (`DatePickerSurface`), turn on Native Surface in your Capacitor config, then sync. Nothing else to install or edit: the sync hook adds the native code on iOS and Android. Apps using only the modal picker leave it off and ship no extra code.
 
-### Upgrading from 9.1.x or earlier
+```ts
+import type { CapacitorConfig } from '@capacitor/cli';
+import type { DatePickerConfig } from '@capgo/capacitor-date-picker';
 
-Add the new dependency when you update the plugin, then sync:
+const config: CapacitorConfig = {
+  plugins: {
+    DatePicker: {
+      nativeSurface: true,
+    } satisfies DatePickerConfig,
+  },
+};
 
-```bash
-npm install @capgo/capacitor-date-picker@latest @capgo/capacitor-native-surface@^9.0.0
-npx cap sync
+export default config;
 ```
+
+```sh
+bunx cap sync
+```
+
+### Upgrading from 9.2.x or earlier
+
+If your app lists `@capgo/capacitor-native-surface` directly, remove it (this plugin brings it), or keep it at `^9.1.1` if your own code imports it; older direct installs stop the sync. If you use `DatePickerSurface`, also set `plugins.DatePicker.nativeSurface: true` as shown above. Then run `bunx cap sync`.
 
 Apps that load `dist/plugin.js` with a script tag need no extra script; the web code of native-surface is bundled in it.
 
@@ -179,7 +193,7 @@ console.log(range.start, range.end);
 
 ### Embedded Inline & Canvas Mode (`DatePickerSurface`)
 
-Embed a genuine native iOS `UIDatePicker` / Android `DatePicker` directly inside an HTML form (`mode: 'same-layer'`, powered by `@capgo/capacitor-native-surface` Mode B) or render it inside a DOM `<canvas>` with stacked alpha transparency (`mode: 'canvas'`, Mode A):
+Embed a genuine native iOS `UIDatePicker` / Android `DatePicker` directly inside an HTML form (`mode: 'same-layer'`, powered by `@capgo/capacitor-native-surface` Mode B) or render it inside a DOM `<canvas>` with stacked alpha transparency (`mode: 'canvas'`, Mode A). Requires `plugins.DatePicker.nativeSurface: true` in your Capacitor config (see Install):
 
 ```ts
 import { DatePickerSurface } from '@capgo/capacitor-date-picker';
