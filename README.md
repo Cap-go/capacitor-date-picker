@@ -149,7 +149,7 @@ bunx cap sync
 
 ### Upgrading from 9.2.x or earlier
 
-You can remove `@capgo/capacitor-native-surface` from your app's dependencies. If you use `DatePickerSurface`, set `plugins.DatePicker.nativeSurface: true` as shown above, then run `bunx cap sync`.
+If your app lists `@capgo/capacitor-native-surface` directly, remove it (this plugin brings it), or keep it at `^9.1.1` if your own code imports it; older direct installs stop the sync. If you use `DatePickerSurface`, set `plugins.DatePicker.nativeSurface: true` as shown above, then run `bunx cap sync`.
 
 Apps that load `dist/plugin.js` with a script tag need no extra script; the web code of native-surface is bundled in it.
 
