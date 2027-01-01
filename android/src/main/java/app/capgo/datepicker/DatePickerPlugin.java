@@ -12,7 +12,7 @@ import java.text.ParseException;
 @CapacitorPlugin(name = "DatePicker")
 public class DatePickerPlugin extends Plugin {
 
-    private final String pluginVersion = "9.2.0";
+    private final String pluginVersion = "9.3.0";
     private DatePickerOptions options;
     private DatePicker activePicker;
     private Runnable surfaceCleanup;
